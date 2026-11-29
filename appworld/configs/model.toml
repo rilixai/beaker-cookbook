@@ -52,3 +52,15 @@ model = "z-ai/glm-5.3-flash"
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 extra_body = { reasoning = { effort = "high" } }
+
+# Qwen3.5-9B on our Modal vLLM endpoint (experiments/harness_adapters/pilot/vllm_app.py, app
+# aw-arm-c-qwen35-9b), for the AppWorld harness-adapters Beaker arm. The sampling below is what the
+# GRPO arms' capture proxy sets on every request: temperature 0.8, no other truncation or penalties,
+# 8,192 tokens per call, thinking off.
+
+["qwen3.5-9b-arm-c"]
+model = "qwen3.5-9b"
+base_url = "https://rilixai--aw-arm-c-qwen35-9b-serve.us-east.modal.run/v1"
+api_key_env = "AW_ARM_C_ENDPOINT_KEY"
+max_output_tokens = 8192
+extra_body = { temperature = 0.8, top_p = 1.0, top_k = 0, min_p = 0.0, presence_penalty = 0.0, frequency_penalty = 0.0, repetition_penalty = 1.0, chat_template_kwargs = { enable_thinking = false } }

@@ -26,16 +26,36 @@ def main() -> None:
         help="Upload a small set instead: the first 4 train scenarios (3 train, 1 held out).",
     )
     parser.add_argument(
+        "--gated",
+        action="store_true",
+        help="Check the scenarios with the gated-partial-credit integration (.beaker/gated.yaml) instead.",
+    )
+    parser.add_argument(
         "--agent",
         default=None,
-        help="Agent key to upload to. Default: appworld-fresh, or appworld-task-goal-completion with --tgc.",
+        help="Agent key to upload to. Default: appworld-fresh, appworld-task-goal-completion with --tgc, "
+        "or appworld-gated-partial-credit with --gated.",
     )
     args = parser.parse_args()
     if args.quickstart and args.tgc:
         parser.error("--quickstart is not supported with --tgc")
+    if args.gated and args.tgc:
+        parser.error("--gated scores scenarios; it is not supported with --tgc")
     quick = args.quickstart
-    cli = ["beaker", "--config-file", ".beaker/tgc.yaml"] if args.tgc else ["beaker"]
-    integration_id = "appworld_tgc" if args.tgc else "app_world"
+    if args.tgc:
+        cli, integration_id, agent = (
+            ["beaker", "--config-file", ".beaker/tgc.yaml"],
+            "appworld_tgc",
+            "appworld-task-goal-completion",
+        )
+    elif args.gated:
+        cli, integration_id, agent = (
+            ["beaker", "--config-file", ".beaker/gated.yaml"],
+            "appworld_gated",
+            "appworld-gated-partial-credit",
+        )
+    else:
+        cli, integration_id, agent = ["beaker"], "app_world", "appworld-fresh"
     root = prepare_appworld()
     splits = {}
     for source_split in ("train",) if quick else ("train", "dev"):
@@ -85,7 +105,7 @@ def main() -> None:
                 "upload",
                 temporary,
                 "--agent",
-                args.agent or ("appworld-task-goal-completion" if args.tgc else "appworld-fresh"),
+                args.agent or agent,
                 "--name",
                 "appworld-tgc-full" if args.tgc else "appworld-sgc-quickstart" if quick else "appworld-sgc-full",
                 "--total-count",
