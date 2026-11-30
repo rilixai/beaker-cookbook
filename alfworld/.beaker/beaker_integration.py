@@ -45,6 +45,7 @@ from alfworld_agent.decide import (
     default_chat_model,
 )
 from alfworld_agent.env import STEP_LIMIT, run_episode
+from alfworld_agent.game_subprocess import SubprocessGame
 from alfworld_agent.scoring import score
 
 
@@ -112,7 +113,14 @@ async def run_case(*, case_input: JsonValue, runtime: RolloutRuntime[Any]) -> Ca
     async with Session(
         target=_decision_target(runtime), trace=runtime.trace, chat_factory=lambda: _client_for(runtime)
     ) as session:
-        episode = await run_episode(case.id, root / case.game, act=policy.act, session=session, trace=runtime.trace)
+        episode = await run_episode(
+            case.id,
+            root / case.game,
+            act=policy.act,
+            session=session,
+            trace=runtime.trace,
+            open_game=SubprocessGame.open,
+        )
     if episode.retryable:
         raise RetryableCaseError(episode.error or "transient decision API error")
     return CaseResult(output=episode.output(), output_kind="record", context=episode.context())

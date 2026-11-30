@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ import textworld.gym
 from alfworld_agent import agent
 from alfworld_agent.decide import Session
 from alfworld_agent.env import STEP_LIMIT, EnvError, Game, InadmissibleCommand, View, run_episode
+from alfworld_agent.game_subprocess import SubprocessGame
 from alfworld_agent.scoring import score
 
 
@@ -148,3 +150,48 @@ def test_failed_game_creation_does_not_leave_a_registration(monkeypatch: pytest.
     with pytest.raises(EnvError, match="Could not create game"):
         Game(fake_api.game_path())
     assert set(textworld.gym.registry) == registered_games
+
+
+async def test_subprocess_episodes_are_independent_and_clean_up_on_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    processes: list[asyncio.subprocess.Process] = []
+    start_process = asyncio.create_subprocess_exec
+
+    async def record_process(*args, **kwargs) -> asyncio.subprocess.Process:
+        process = await start_process(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", record_process)
+    path = fake_api.game_path()
+    actions = iter(fake_api.walkthrough())
+    waiting_for_action = asyncio.Event()
+
+    async def wait_for_action(view: View, session: Session) -> str:
+        waiting_for_action.set()
+        await asyncio.Event().wait()
+        return "look"
+
+    async def follow_walkthrough(view: View, session: Session) -> str:
+        return next(actions)
+
+    async def play(case_id: str, act) -> None:
+        async with Session() as session:
+            episode = await run_episode(
+                case_id, path, act=act, session=session, trace=session.trace, open_game=SubprocessGame.open
+            )
+        assert episode.won and episode.steps == 4 and episode.error is None
+
+    waiting = asyncio.create_task(play("waiting", wait_for_action))
+    try:
+        await asyncio.wait_for(waiting_for_action.wait(), timeout=15)
+        await asyncio.wait_for(play("independent", follow_walkthrough), timeout=15)
+        first, second = processes
+        assert first.pid != second.pid
+        assert first.returncode is None and second.returncode == 0
+    finally:
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+    assert first.returncode is not None

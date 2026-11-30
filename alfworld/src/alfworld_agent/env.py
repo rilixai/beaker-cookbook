@@ -13,10 +13,10 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, Self
 
 import textworld
 import textworld.gym
@@ -138,11 +138,32 @@ class Game:
         with _ENGINE_LOCK:
             self._env.close()
 
+    @classmethod
+    async def open(cls, path: Path) -> Self:
+        return await asyncio.to_thread(cls, path)
+
+    async def advance(self, command: str) -> None:
+        await asyncio.to_thread(self.step, command)
+
+    async def aclose(self) -> None:
+        await asyncio.to_thread(self.close)
+
+
+class EpisodeGame(Protocol):
+    @property
+    def won(self) -> bool: ...
+
+    def view(self) -> View: ...
+
+    async def advance(self, command: str) -> None: ...
+
+    async def aclose(self) -> None: ...
+
 
 Act = Callable[[View, Session], Awaitable[str]]
 
 
-def count_repeats(history: list[Step]) -> int:
+def count_repeats(history: Sequence[Step]) -> int:
     """Steps that repeat the previous step's action and observation: a loop detector."""
     return sum(1 for previous, current in zip(history, history[1:], strict=False) if previous == current)
 
@@ -198,17 +219,25 @@ class Episode:
         }
 
 
-async def run_episode(case_id: str, game_path: Path, *, act: Act, session: Session, trace: Tracer) -> Episode:
+async def run_episode(
+    case_id: str,
+    game_path: Path,
+    *,
+    act: Act,
+    session: Session,
+    trace: Tracer,
+    open_game: Callable[[Path], Awaitable[EpisodeGame]] = Game.open,
+) -> Episode:
     """Play one game until won or the step limit. Every failure is returned with an observable error."""
     episode = Episode(case_id)
     start = time.monotonic()
-    game: Game | None = None
+    game: EpisodeGame | None = None
     with trace.stage("alfworld.episode", inputs={"id": case_id}) as episode_stage:
         try:
-            game = await asyncio.to_thread(Game, game_path)
-            episode.goal = game.goal
-            while not game.done:
-                view = game.view()
+            game = await open_game(game_path)
+            view = game.view()
+            episode.goal = view.goal
+            while not game.won and view.step < view.step_limit:
                 session.begin_step(view.admissible_commands)
                 record: dict[str, Any] = {
                     "step": view.step + 1,
@@ -224,9 +253,10 @@ async def run_episode(case_id: str, game_path: Path, *, act: Act, session: Sessi
                     finally:
                         record["decisions"] = session.step_decisions
                     record["action"] = command
-                    await asyncio.to_thread(game.step, command)
-                    record["result"] = game.observation
-                    stage.output({"action": command, "observation": game.observation})
+                    await game.advance(command)
+                    view = game.view()
+                    record["result"] = view.observation
+                    stage.output({"action": command, "observation": view.observation})
         except DecisionError as exc:
             episode.error, episode.retryable = str(exc), exc.retryable
         except InadmissibleCommand as exc:
@@ -237,8 +267,9 @@ async def run_episode(case_id: str, game_path: Path, *, act: Act, session: Sessi
             episode.error = f"agent_error: {type(exc).__name__}: {exc}"[:500]
         finally:
             if game is not None:
-                episode.won, episode.steps, episode.repeats = game.won, game.steps, count_repeats(game.history)
-                game.close()
+                view = game.view()
+                episode.won, episode.steps, episode.repeats = game.won, view.step, count_repeats(view.history)
+                await game.aclose()
             episode.calls = list(session.calls)
             episode.latency_s = time.monotonic() - start
         episode_stage.output(episode.output()["outcome"])
