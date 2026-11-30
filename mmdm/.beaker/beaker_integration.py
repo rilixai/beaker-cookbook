@@ -7,7 +7,9 @@ unmodified upstream ``mmdm_eval`` toolkit.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -65,7 +67,7 @@ class Setup(RunSetup[Row]):
 
 
 def _decision_target(runtime: RolloutRuntime[Any]) -> DecisionTarget:
-    """The run's selected decision model through Beaker's gateway; else native Jev."""
+    """Resolve the decision target and its model-version check."""
     if runtime.model:
         target = inference_target(runtime)
         return DecisionTarget(
@@ -75,6 +77,10 @@ def _decision_target(runtime: RolloutRuntime[Any]) -> DecisionTarget:
             base_url=target.base_url,
             api_key=target.api_key,
         )
+    if os.environ.get("BEAKER_INFERENCE_BASE_URL"):
+        # Hosted decision comparisons leave runtime.model unset and swap the
+        # native Jev request at the gateway.
+        return replace(DEFAULT_TARGET, expected_model=None)
     return DEFAULT_TARGET
 
 

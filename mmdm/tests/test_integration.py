@@ -102,6 +102,35 @@ async def test_run_case_traces_one_decision_call_and_never_sends_labels(
     assert scored.checks[0].expected == ["Retry migration"] and scored.checks[0].verdict == "pass"
 
 
+@pytest.mark.parametrize("hosted", [True, False])
+async def test_gateway_decision_swap_with_no_runtime_model(
+    integration: ModuleType, monkeypatch: pytest.MonkeyPatch, hosted: bool
+) -> None:
+    if hosted:
+        monkeypatch.setenv("BEAKER_INFERENCE_BASE_URL", "https://gateway.example/v1/llm")
+    else:
+        monkeypatch.delenv("BEAKER_INFERENCE_BASE_URL", raising=False)
+    case = await load_case(integration)
+    received: list[dict[str, Any]] = []
+    model = "liquid/d1-ultra"
+    monkeypatch.setattr(decide, "AsyncTypeSafeClient", lambda **kwargs: fake_api.client(received, model=model))
+    monkeypatch.chdir(ROOT)
+
+    result = await integration.run_case(
+        case_input=case.input, runtime=SimpleNamespace(model=None, trace=RecordingTrace())
+    )
+    scored = await integration.score_case(case=case, result=result, case_files_dir=ROOT)
+
+    assert [request["model"] for request in received] == [decide.MODEL]
+    if hosted:
+        assert result.output["error"] is None
+        assert result.output["models"] == [model]
+        assert scored.objective == 1.0
+    else:
+        assert result.output["error"] == f"malformed_answer: model_version_changed: {model}"
+        assert scored.objective == 0.0
+
+
 async def test_a_model_choice_reroutes_decision_calls_through_the_gateway(
     integration: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
