@@ -85,7 +85,11 @@ class Game:
                     max_episode_steps=STEP_LIMIT,
                     wrappers=[AlfredDemangler(shuffle=False), AlfredInfos],
                 )
-                self._env = textworld.gym.make(env_id)
+                try:
+                    self._env = textworld.gym.make(env_id)
+                finally:
+                    # The registry keeps the wrapper and its loaded game alive after close().
+                    del textworld.gym.registry[env_id]
                 text, state = self._env.reset()
         except Exception as exc:
             raise EnvError(f"{type(exc).__name__}: {exc}"[:300]) from exc

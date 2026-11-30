@@ -8,10 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import fake_api
 import pytest
+import textworld.gym
 
 from alfworld_agent import agent
 from alfworld_agent.decide import Session
-from alfworld_agent.env import STEP_LIMIT, Game, InadmissibleCommand, View, run_episode
+from alfworld_agent.env import STEP_LIMIT, EnvError, Game, InadmissibleCommand, View, run_episode
 from alfworld_agent.scoring import score
 
 
@@ -119,6 +120,8 @@ async def test_an_inadmissible_command_fails_the_case_with_an_error() -> None:
 
 def test_games_load_and_step_concurrently_in_threads() -> None:
     # TextWorld's parsers are shared module state; Beaker runs cases concurrently in one process.
+    registered_games = set(textworld.gym.registry)
+
     def play() -> bool:
         game = Game(fake_api.game_path())
         try:
@@ -131,3 +134,17 @@ def test_games_load_and_step_concurrently_in_threads() -> None:
     with ThreadPoolExecutor(4) as pool:
         results = [pool.submit(play) for _ in range(8)]
         assert [result.result() for result in results] == [True] * 8
+    assert set(textworld.gym.registry) == registered_games
+
+
+def test_failed_game_creation_does_not_leave_a_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    registered_games = set(textworld.gym.registry)
+
+    def fail_make(env_id: str) -> None:
+        assert env_id in textworld.gym.registry
+        raise RuntimeError("Could not create game")
+
+    monkeypatch.setattr(textworld.gym, "make", fail_make)
+    with pytest.raises(EnvError, match="Could not create game"):
+        Game(fake_api.game_path())
+    assert set(textworld.gym.registry) == registered_games
