@@ -14,11 +14,13 @@ observations. The app diff is displayed once per case.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from assertion_diagnostics import capture_assertion_returns, failure_trace
 from automationbench.domains import get_combined_dataset
@@ -60,6 +62,8 @@ from automationbench_skills.scenario_clock import scenario_time
 # as a smaller term so fully-correct runs are preferred.
 FIELD_WEIGHTS = {"partial_credit": 0.8, "task_completed_correctly": 0.2}
 DEFAULT_TIMEOUT_SECONDS = 2400.0
+MAX_CONCURRENT_ROLLOUTS = 10
+_ROLLOUT_SEMAPHORES: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = WeakKeyDictionary()
 # Mirrors beaker_runtime.optimization.evaluation.repository.protocol's
 # MAX_EXECUTION_PAYLOAD_BYTES (not exposed by beaker-sdk 0.6.4).
 _RESULT_MAX_BYTES = 8 * 1024 * 1024
@@ -164,7 +168,21 @@ def _model_for(runtime: RolloutRuntime[Any]) -> tuple[ModelSpec, str | None]:
     return default_model_spec(), None
 
 
+def _rollout_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    sem = _ROLLOUT_SEMAPHORES.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(MAX_CONCURRENT_ROLLOUTS)
+        _ROLLOUT_SEMAPHORES[loop] = sem
+    return sem
+
+
 async def run_case(*, case_input: JsonValue, runtime: RolloutRuntime[Any]) -> CaseResult:
+    async with _rollout_semaphore():
+        return await _run_case_impl(case_input=case_input, runtime=runtime)
+
+
+async def _run_case_impl(*, case_input: JsonValue, runtime: RolloutRuntime[Any]) -> CaseResult:
     fixture = _fixture_for(case_input)
     sample = fixture.sample()
     root = _candidate_root()
