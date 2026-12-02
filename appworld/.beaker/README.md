@@ -22,7 +22,9 @@ replays task changes on a local SQLite copy. It includes relevant records and
 app code, with no app startup, agent run, or grading. It leaves raw databases and
 credentials out of the package.
 
-The exporter supports finding the most-liked song in playlists, liking today's
-roommate transactions, and repaying a grocery bill. It reports an error for
-other tasks. Upload the exported directory as a TGC dataset to use it in a
-Beaker dataset audit.
+The exporter chooses evidence from the task's required apps and APIs. It
+currently has shared rules for Spotify, Phone, Venmo, Simple Note, and File
+System. Each JSON view has row and byte limits. The export marks truncated
+views, unavailable binary file contents, and unsupported apps. File content
+is scoped to home-relative paths named in the task. Upload the exported
+directory as a TGC dataset to use it in a Beaker dataset audit.

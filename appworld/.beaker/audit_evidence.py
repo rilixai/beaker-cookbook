@@ -9,13 +9,14 @@ import io
 import json
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from appworld_setup import APPS_SHA256, COMMIT
+from audit_visibility import PROJECTORS, account_id, phone_venmo_links
 
 
 DATA_URL = "https://s3.us-west-2.amazonaws.com/appworld.dev/data-0.2.0.bundle"
@@ -70,123 +71,6 @@ def app_db(bundle: ZipFile, directory: Path, task: str, app: str) -> sqlite3.Con
     return db
 
 
-def records(db: sqlite3.Connection, query: str, *args: Any) -> list[dict[str, Any]]:
-    return [dict(row) for row in db.execute(query, args)]
-
-
-def exactly_one(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    if len(rows) != 1:
-        raise ValueError(f"Expected one AppWorld record, found {len(rows)}")
-    return rows[0]
-
-
-def spotify_state(db: sqlite3.Connection, email: str) -> dict[str, Any]:
-    user = exactly_one(records(db, "SELECT id FROM users WHERE email = ?", email))
-    playlists = records(db, "SELECT id, title, is_public FROM playlists WHERE user_id = ? ORDER BY id", user["id"])
-    songs = records(
-        db,
-        """SELECT m.playlist_id, s.id AS song_id, s.title, s.like_count
-        FROM playlist_songs m JOIN songs s ON s.id = m.song_id JOIN playlists p ON p.id = m.playlist_id
-        WHERE p.user_id = ? ORDER BY s.like_count DESC, m.playlist_id, s.id""",
-        user["id"],
-    )
-    return {"spotify_account_id": user["id"], "playlists": playlists, "playlist_song_membership": songs}
-
-
-def roommate_state(phone: sqlite3.Connection, venmo: sqlite3.Connection, spec: dict[str, Any]) -> dict[str, Any]:
-    owner = spec["supervisor"]
-    phone_id = exactly_one(records(phone, "SELECT id FROM users WHERE phone_number = ?", owner["phone_number"]))["id"]
-    venmo_id = exactly_one(records(venmo, "SELECT id FROM users WHERE email = ?", owner["email"]))["id"]
-    contacts = records(
-        phone,
-        """SELECT id, first_name, email, relationships FROM contacts WHERE user_id = ?
-        AND EXISTS (SELECT 1 FROM json_each(relationships) WHERE value = 'roommate') ORDER BY id""",
-        phone_id,
-    )
-    roommates = []
-    for contact in contacts:
-        accounts = records(venmo, "SELECT id FROM users WHERE email = ?", contact["email"])
-        roommates.append(
-            {
-                "contact_id": contact["id"],
-                "first_name": contact["first_name"],
-                "relationship": "roommate",
-                "venmo_user_id_matched_by_email": exactly_one(accounts)["id"] if accounts else None,
-            }
-        )
-    # Match show_social_feed: public transactions involving a friend, excluding the caller.
-    feed = records(
-        venmo,
-        """WITH friends AS (SELECT friend_id FROM friendships WHERE user_id = ?1)
-        SELECT t.id, t.sender_id, t.receiver_id, t.created_at, t.private, t.like_count,
-          EXISTS (SELECT 1 FROM transaction_likes l WHERE l.transaction_id = t.id AND l.user_id = ?1)
-            AS already_liked
-        FROM transactions t WHERE t.private = 0 AND date(t.created_at) = date(?2)
-          AND ((t.sender_id IN friends AND t.receiver_id != ?1)
-            OR (t.receiver_id IN friends AND t.sender_id != ?1))
-        ORDER BY t.created_at DESC, t.id""",
-        venmo_id,
-        spec["datetime"],
-    )
-    return {
-        "phone_account_id": phone_id,
-        "venmo_account_id": venmo_id,
-        "roommate_contacts": roommates,
-        "venmo_friends": records(
-            venmo, "SELECT friend_id FROM friendships WHERE user_id = ? ORDER BY friend_id", venmo_id
-        ),
-        "visible_social_feed_transactions_for_task_date": feed,
-    }
-
-
-def grocery_state(
-    phone: sqlite3.Connection, venmo: sqlite3.Connection, spec: dict[str, Any], friend: str, amount: int
-) -> dict[str, Any]:
-    owner = spec["supervisor"]
-    phone_id = exactly_one(records(phone, "SELECT id FROM users WHERE phone_number = ?", owner["phone_number"]))["id"]
-    contact = exactly_one(
-        records(
-            phone,
-            "SELECT id, first_name, email, phone_number FROM contacts WHERE user_id = ? AND first_name = ?",
-            phone_id,
-            friend,
-        )
-    )
-    recipient_phone = exactly_one(
-        records(phone, "SELECT id FROM users WHERE phone_number = ?", contact["phone_number"])
-    )["id"]
-    recipient_venmo = exactly_one(records(venmo, "SELECT id FROM users WHERE email = ?", contact["email"]))["id"]
-    payer = exactly_one(
-        records(
-            venmo,
-            "SELECT id, venmo_balance >= ? AS sufficient_balance FROM users WHERE email = ?",
-            amount,
-            owner["email"],
-        )
-    )
-    messages = records(
-        phone,
-        """SELECT id, sender_id, receiver_id, created_at, message FROM global_text_messages
-        WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
-        AND date(created_at) = date(?, '-1 day') ORDER BY created_at, id""",
-        phone_id,
-        recipient_phone,
-        recipient_phone,
-        phone_id,
-        spec["datetime"],
-    )
-    return {
-        "phone_account_id": phone_id,
-        "venmo_account_id": payer["id"],
-        "contact_id": contact["id"],
-        "contact_first_name": contact["first_name"],
-        "phone_user_id_matched_by_phone_number": recipient_phone,
-        "venmo_user_id_matched_by_email": recipient_venmo,
-        "prior_day_messages": messages,
-        "sufficient_venmo_balance": bool(payer["sufficient_balance"]),
-    }
-
-
 def source_excerpt(raw: bytes, path: str, *names: str) -> bytes:
     text = raw.decode()
     lines = text.splitlines()
@@ -194,66 +78,56 @@ def source_excerpt(raw: bytes, path: str, *names: str) -> bytes:
     excerpts = [f"# Upstream: {path}\n# File SHA-256: {digest(raw)}"]
     for name in names:
         outer, _, method = name.partition(".")
-        node = next(n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name == outer)
-        if method:
-            node = next(n for n in node.body if isinstance(n, ast.FunctionDef) and n.name == method)
+        node = next(
+            (
+                n
+                for n in tree.body
+                if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == outer
+            ),
+            None,
+        )
+        if method and isinstance(node, ast.ClassDef):
+            node = next((n for n in node.body if isinstance(n, ast.FunctionDef) and n.name == method), None)
+        if node is None:
+            excerpts.append(f"# No source excerpt available for {name}")
+            continue
         start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
         excerpts.append(f"# Lines {start}-{node.end_lineno}\n" + "\n".join(lines[start - 1 : node.end_lineno]))
     return ("\n\n".join(excerpts) + "\n").encode()
 
 
-def app_excerpt(apps: ZipFile, path: str, *names: str) -> bytes:
-    return source_excerpt(apps.read(path), path, *names)
-
-
 def case_documents(data: ZipFile, apps: ZipFile, cache: Path, task: str, spec: dict[str, Any]) -> dict[str, bytes]:
     ground = f"{task}/ground_truth"
-    public = json.loads(data.read(f"{ground}/public_data.json"))
-    private = json.loads(data.read(f"{ground}/private_data.json"))
-    if not private and public == {"library_name": "playlists", "most_least": "most", "metric_adjective": "liked"}:
-        app_names = ("spotify",)
-        with closing(app_db(data, cache, task, "spotify")) as db:
-            state = spotify_state(db, spec["supervisor"]["email"])
+    required_apps = set(json.loads(data.read(f"{ground}/required_apps.json")))
+    required_apis = {tuple(api.split(".", 1)) for api in json.loads(data.read(f"{ground}/required_apis.json"))}
+    # The upstream lists include setup APIs such as login and account-password lookup.
+    # Export state only for supported task apps; never include authentication code or DB records.
+    names = sorted(required_apps & PROJECTORS.keys())
+    sources = {}
+    state: dict[str, Any] = {}
+    with ExitStack() as stack:
+        dbs = {app: stack.enter_context(closing(app_db(data, cache, task, app))) for app in names}
+        owners = {}
+        for app, db in dbs.items():
+            field = "phone_number" if app == "phone" else "email"
+            owners[app] = account_id(db, field, spec["supervisor"][field])
+            apis = {api for owner, api in required_apis if owner == app and api != "login"}
+            state[app] = {"account_id": owners[app], **PROJECTORS[app](db, owners[app], apis, spec)}
+            if apis:
+                path = f"apps/{app}/apis.py"
+                sources[f"{app}-apis.py"] = source_excerpt(apps.read(path), path, *sorted(apis))
+            if ("venmo", "like_transaction") in required_apis and app == "venmo":
+                path = "apps/venmo/models.py"
+                sources["venmo-models.py"] = source_excerpt(apps.read(path), path, "TransactionLike._post_change")
+        if {"phone", "venmo"} <= dbs.keys():
+            state["phone_venmo_links"] = phone_venmo_links(dbs["phone"], dbs["venmo"], owners["phone"])
+    if "spotify" in names:
         import appworld
 
-        comparison = "common/evaluation.py"
-        package = Path(appworld.__file__).parent
-        sources = {
-            "spotify-apis.py": app_excerpt(apps, "apps/spotify/apis.py", "show_playlist_library", "show_song"),
-            "answer-comparison.py": source_excerpt((package / comparison).read_bytes(), comparison, "answer_to_text"),
-        }
-    else:
-        is_roommate = public == {"relation": "roommate", "yesterday_today": "today"} and private.keys() == {
-            "recent_transaction_ids",
-            "relative_transaction_ids",
-            "recent_relative_transaction_ids",
-        }
-        is_grocery = public.keys() == {"friend_first_name", "note", "message_text"} and private.keys() == {
-            "grocery_cost",
-            "friend_phone_user_id",
-            "friend_venmo_user_id",
-        }
-        if not (is_roommate or is_grocery):
-            raise ValueError(f"Starting-state export does not support {task.rsplit('/', 1)[-1]}")
-        app_names = ("phone", "venmo")
-        with (
-            closing(app_db(data, cache, task, "phone")) as phone,
-            closing(app_db(data, cache, task, "venmo")) as venmo,
-        ):
-            if is_roommate:
-                state = roommate_state(phone, venmo, spec)
-                sources = {
-                    "phone-apis.py": app_excerpt(apps, "apps/phone/apis.py", "search_contacts"),
-                    "venmo-apis.py": app_excerpt(apps, "apps/venmo/apis.py", "show_social_feed", "like_transaction"),
-                    "venmo-models.py": app_excerpt(apps, "apps/venmo/models.py", "TransactionLike._post_change"),
-                }
-            else:
-                state = grocery_state(phone, venmo, spec, public["friend_first_name"], private["grocery_cost"])
-                sources = {
-                    "phone-apis.py": app_excerpt(apps, "apps/phone/apis.py", "search_contacts", "send_text_message"),
-                    "venmo-apis.py": app_excerpt(apps, "apps/venmo/apis.py", "create_transaction"),
-                }
-
+        path = "common/evaluation.py"
+        sources["answer-comparison.py"] = source_excerpt(
+            (Path(appworld.__file__).parent / path).read_bytes(), path, "answer_to_text"
+        )
     return {
         "starting-state.json": json_bytes(
             {
@@ -261,22 +135,19 @@ def case_documents(data: ZipFile, apps: ZipFile, cache: Path, task: str, spec: d
                 "data_version": DATA_VERSION,
                 "data_archive_sha256": DATA_SHA256,
                 "apps_archive_sha256": APPS_SHA256,
+                "unsupported_apps": sorted(required_apps - PROJECTORS.keys()),
                 "source": {
                     path: digest(data.read(path))
-                    for app in app_names
-                    for path in (
-                        f"data/base_dbs/{app}.db",
-                        f"{task}/dbs/{app}.jsonl",
-                    )
+                    for app in names
+                    for path in (f"data/base_dbs/{app}.db", f"{task}/dbs/{app}.jsonl")
                 },
                 "data": state,
             }
         ),
-        "ground_truth--public_data.json": data.read(f"{ground}/public_data.json"),
-        "ground_truth--private_data.json": data.read(f"{ground}/private_data.json"),
-        "ground_truth--evaluation.py": data.read(f"{ground}/evaluation.py"),
-        "ground_truth--answer.json": data.read(f"{ground}/answer.json"),
-        "ground_truth--test_data.json": data.read(f"{ground}/test_data.json"),
+        **{
+            f"ground_truth--{name}": data.read(f"{ground}/{name}")
+            for name in ("public_data.json", "private_data.json", "evaluation.py", "answer.json", "test_data.json")
+        },
         **sources,
     }
 
