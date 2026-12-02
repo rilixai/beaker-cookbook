@@ -35,7 +35,8 @@ def test_file_export_is_scoped_to_the_owner_and_requested_path() -> None:
         result = visibility.file_system(db, 1, {"show_file"}, {"instruction": 'Read "~/bills/".'})
     files = result["files"]["rows"]
     assert [record["tilde_path"] for record in files] == ["~/bills/2023.pdf", "~/bills/2023.txt"]
-    assert files[0]["content"] is None and files[0]["binary_content_unavailable"]
+    assert files[0]["content"] == "binary:abc..." and files[0]["content_is_binary_placeholder"]
+    assert "exact text returned" in result["files"]["content_note"]
     assert files[1]["content"] == "Total: 20"
 
 

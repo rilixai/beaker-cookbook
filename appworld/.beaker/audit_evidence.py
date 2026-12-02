@@ -116,6 +116,19 @@ def case_documents(data: ZipFile, apps: ZipFile, cache: Path, task: str, spec: d
             if apis:
                 path = f"apps/{app}/apis.py"
                 sources[f"{app}-apis.py"] = source_excerpt(apps.read(path), path, *sorted(apis))
+            if app == "file_system" and "content_note" in state[app].get("files", {}):
+                # The setup source can explain which files the task creates and which come from base state.
+                path = f"{ground}/generator.py"
+                if path in data.namelist():
+                    raw = data.read(path)
+                    setup_methods = [
+                        f"{node.name}._setup"
+                        for node in ast.parse(raw).body
+                        if isinstance(node, ast.ClassDef)
+                        and any(isinstance(child, ast.FunctionDef) and child.name == "_setup" for child in node.body)
+                    ]
+                    if setup_methods:
+                        sources["ground_truth--setup.py"] = source_excerpt(raw, path, *setup_methods)
             if ("venmo", "like_transaction") in required_apis and app == "venmo":
                 path = "apps/venmo/models.py"
                 sources["venmo-models.py"] = source_excerpt(apps.read(path), path, "TransactionLike._post_change")

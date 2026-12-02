@@ -25,6 +25,8 @@ credentials out of the package.
 The exporter chooses evidence from the task's required apps and APIs. It
 currently has shared rules for Spotify, Phone, Venmo, Simple Note, and File
 System. Each JSON view has row and byte limits. The export marks truncated
-views, unavailable binary file contents, and unsupported apps. File content
+views and unsupported apps. It preserves binary placeholders exactly as the
+file API returns them and includes task setup source to explain their origin
+when available. File content
 is scoped to home-relative paths named in the task. Upload the exported
 directory as a TGC dataset to use it in a Beaker dataset audit.

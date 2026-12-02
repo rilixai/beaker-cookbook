@@ -137,17 +137,23 @@ def file_system(db: sqlite3.Connection, owner: int, apis: set[str], spec: dict[s
         WHERE rtrim(tilde_path, '/') = requested.value OR instr(tilde_path, requested.value || '/') = 1
     )"""
     args = (owner, json.dumps(paths))
+    files = view(
+        db,
+        f"""SELECT tilde_path, created_at, updated_at, content,
+            content GLOB 'binary:*...' AS content_is_binary_placeholder
+        FROM files WHERE {within} ORDER BY tilde_path""",
+        *args,
+    )
+    if any(record["content_is_binary_placeholder"] for record in files["rows"]):
+        files["content_note"] = (
+            "The content field is the exact text returned by AppWorld's file API. "
+            "Rows marked content_is_binary_placeholder contain only the stored marker. "
+            "The marker does not reference a downloadable file in this bundle."
+        )
     return {
         "path_scope": paths,
         "directories": view(db, f"SELECT tilde_path FROM directories WHERE {within} ORDER BY tilde_path", *args),
-        "files": view(
-            db,
-            f"""SELECT tilde_path, created_at, updated_at,
-                CASE WHEN content LIKE 'binary:%' THEN NULL ELSE content END AS content,
-                content LIKE 'binary:%' AS binary_content_unavailable
-            FROM files WHERE {within} ORDER BY tilde_path""",
-            *args,
-        ),
+        "files": files,
     }
 
 
