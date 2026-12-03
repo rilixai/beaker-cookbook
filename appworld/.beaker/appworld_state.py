@@ -7,9 +7,11 @@ import sqlite3
 from ast import ClassDef, FunctionDef, get_source_segment, parse
 from contextlib import ExitStack, closing
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 
 from audit_visibility import PROJECTORS, account_id, phone_venmo_links
+from beaker import CaseFile
 
 
 # Select source by the task's declared APIs. Only include the named endpoints
@@ -32,6 +34,36 @@ GRADER_FIELDS = {
     },
     "venmo.create_transaction": {"grocery_cost", "friend_phone_user_id", "friend_venmo_user_id"},
 }
+
+
+def stage_task_evidence(
+    data: Path,
+    apps: Path,
+    task: Path,
+    specs: dict[str, Any],
+    case_dir: Path,
+    *,
+    prefix: str = "",
+) -> tuple[tuple[CaseFile, ...], dict[str, Any]]:
+    ground = task / "ground_truth"
+    required_apis = set(json.loads((ground / "required_apis.json").read_text()))
+    state = starting_state(data, task, specs, required_apis)
+    directory = case_dir / prefix
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "starting-state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    copyfile(ground / "evaluation.py", directory / "evaluation.py")
+    copyfile(ground / "test_data.json", directory / "test_data.json")
+    names = ["starting-state.json", "evaluation.py", "test_data.json"]
+    for name, source in (
+        ("file-task-setup.py", file_setup_source(ground, state)),
+        ("app-actions.py", action_source(apps, required_apis)),
+    ):
+        if source:
+            (directory / name).write_text(source, encoding="utf-8")
+            names.append(name)
+    files = tuple(CaseFile((Path(prefix) / name).as_posix(), directory / name) for name in names)
+    # Keep expected values in metadata, outside the files passed to the rollout.
+    return files, grader_metadata(ground, required_apis)
 
 
 def starting_state(data: Path, task: Path, specs: dict[str, Any], required_apis: set[str]) -> dict[str, Any]:

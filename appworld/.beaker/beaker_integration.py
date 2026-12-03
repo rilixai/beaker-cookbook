@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from appworld_setup import prepare_appworld
+from appworld_state import stage_task_evidence
 from beaker import (
     Case,
     CaseResult,
@@ -47,30 +49,40 @@ class Setup(RunSetup[Row]):
 
     @asynccontextmanager
     async def prepare_run(self, *, runtime):
-        self.root = prepare_appworld()
+        import appworld
+
+        self.data = prepare_appworld() / "data"
+        self.apps = Path(appworld.__file__).parent / "apps"
         yield {"repository": RepositoryRunSetupResult()}
 
     async def load_cases(self, row: Row, *, runtime) -> AsyncIterator[Case]:
-        import json
-
         allowed_tasks = [
             task_id
             for split in ("train", "dev")
-            for task_id in (self.root / f"data/datasets/{split}.txt").read_text().splitlines()
+            for task_id in (self.data / f"datasets/{split}.txt").read_text().splitlines()
         ]
         expected_ids = {t for t in allowed_tasks if t.split("_")[0] == row.id}
         if {t.task_id for t in row.input.tasks} != expected_ids or not expected_ids:
             raise ValueError(f"Scenario {row.id} must include all its train/dev variants")
+        directory = runtime.case_files_dir(row.id)
+        files = []
+        metadata = {}
         for task in row.input.tasks:
-            specs = json.loads((self.root / "data/tasks" / task.task_id / "specs.json").read_text())
+            task_dir = self.data / "tasks" / task.task_id
+            specs = json.loads((task_dir / "specs.json").read_text())
             if task.instruction != specs["instruction"]:
                 raise ValueError(f"Instruction mismatch for {task.task_id}")
-            requirements = json.loads(
-                (self.root / "data/tasks" / task.task_id / "ground_truth/test_data.json").read_text()
-            )
+            requirements = json.loads((task_dir / "ground_truth/test_data.json").read_text())
             if row.expected.get(task.task_id) != requirements:
                 raise ValueError(f"Ground-truth requirements mismatch for {task.task_id}")
-        yield Case(id=row.id, input=row.input.model_dump(), expected=row.expected)
+            task_files, task_metadata = stage_task_evidence(
+                self.data, self.apps, task_dir, specs, directory, prefix=task.task_id
+            )
+            files.extend(task_files)
+            metadata[task.task_id] = task_metadata
+        yield Case(
+            id=row.id, input=row.input.model_dump(), expected=row.expected, files=tuple(files), metadata=metadata
+        )
 
 
 async def run_case(*, case_input, runtime) -> CaseResult:

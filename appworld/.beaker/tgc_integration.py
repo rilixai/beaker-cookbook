@@ -4,11 +4,10 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from shutil import copyfile
 
 from appworld_setup import prepare_appworld
-from appworld_state import action_source, file_setup_source, grader_metadata, starting_state
-from beaker import Case, CaseFile, CaseScore, Integration, RepositoryRunSetupResult, RunSetup
+from appworld_state import stage_task_evidence
+from beaker import Case, CaseScore, Integration, RepositoryRunSetupResult, RunSetup
 from beaker_integration import TaskInput
 from beaker_integration import integration as scenario_integration
 from beaker_integration import run_case as run_tasks
@@ -47,30 +46,13 @@ class Setup(RunSetup[Row]):
         requirements = json.loads((ground / "test_data.json").read_text())
         if row.input.instruction != specs["instruction"] or row.expected != requirements:
             raise ValueError(f"Task {row.id} does not match the official instructions and requirements")
-        directory = runtime.case_files_dir(row.id)
-        required_apis = set(json.loads((ground / "required_apis.json").read_text()))
-        state = starting_state(self.data, task_dir, specs, required_apis)
-        (directory / "starting-state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-        copyfile(ground / "evaluation.py", directory / "evaluation.py")
-        copyfile(ground / "test_data.json", directory / "test_data.json")
-        files = tuple(
-            CaseFile(name, directory / name) for name in ("starting-state.json", "evaluation.py", "test_data.json")
-        )
-        for name, source in (
-            ("file-task-setup.py", file_setup_source(ground, state)),
-            ("app-actions.py", action_source(self.apps, required_apis)),
-        ):
-            if source:
-                path = directory / name
-                path.write_text(source, encoding="utf-8")
-                files += (CaseFile(name, path),)
-        # The controller and audit can read the label without adding it to rollout input files.
+        files, metadata = stage_task_evidence(self.data, self.apps, task_dir, specs, runtime.case_files_dir(row.id))
         yield Case(
             id=row.id,
             input=row.input.model_dump(),
             expected=row.expected,
             files=files,
-            metadata=grader_metadata(ground, required_apis),
+            metadata=metadata,
         )
 
 
