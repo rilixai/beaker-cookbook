@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from typing import Any
 
 from beaker import (
     Case,
+    CaseFile,
     CaseResult,
     CaseScore,
     Check,
@@ -104,7 +106,6 @@ class Setup(RunSetup[Row]):
         yield {"repository": RepositoryRunSetupResult()}
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
-        del runtime
         if row.input.task != row.id or row.expected.task != row.id:
             raise ValueError(f"Mismatched Toolathlon task id: {row.id!r}")
         canonical = load_task_reference(self.source, row.id)
@@ -122,11 +123,20 @@ class Setup(RunSetup[Row]):
                 f"Task {row.id} requires external-account configuration; "
                 "set TOOLATHLON_CONFIG_JSON or TOOLATHLON_CONFIG_DIR before launching"
             )
+        files: list[CaseFile] = []
+        if row.id == "excel-data-transformation":
+            workspace = self.source / "tasks/finalpool" / row.id / "initial_workspace"
+            staging = runtime.case_files_dir(row.id)
+            for name in ("Format_Example.xlsx", "Household_Appliances.xlsx"):
+                path = staging / name
+                shutil.copyfile(workspace / name, path)
+                files.append(CaseFile(name, path))
         yield Case(
             id=row.id,
             input=row.input.model_dump(),
             expected=row.expected.model_dump(),
             metadata={**row.metadata, "runner": "containerized"},
+            files=tuple(files),
         )
 
 
