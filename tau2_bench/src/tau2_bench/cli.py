@@ -9,6 +9,7 @@ from pathlib import Path
 
 from tau2_bench import benchmark, scoring
 from tau2_bench.agent import Agent, load_instructions
+from tau2_bench.audit_evidence import AUDIT_CASES, prepare_audit
 from tau2_bench.data import DOMAINS, SPLIT_FILES, load_rows, prepare
 
 
@@ -76,6 +77,9 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare", help="Download pinned upstream data and write splits")
     prep.add_argument("--output", type=Path, required=True)
+    audit = commands.add_parser("prepare-audit", help="Export selected cases with dataset audit evidence")
+    audit.add_argument("--output", type=Path, required=True)
+    audit.add_argument("--case", action="append", choices=AUDIT_CASES, required=True)
     run = commands.add_parser("evaluate", help="Run full conversations; uses OPENAI_API_KEY and incurs API charges")
     run.add_argument("--data", type=Path, required=True)
     run.add_argument("--split", choices=tuple(SPLIT_FILES), default="validation")
@@ -86,6 +90,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "prepare":
         print(json.dumps(prepare(args.output), indent=2))
+    elif args.command == "prepare-audit":
+        prepare_audit(args.output, args.case)
     else:
         metrics = evaluate(args)
         print(json.dumps(metrics, indent=2))
