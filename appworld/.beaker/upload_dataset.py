@@ -25,22 +25,7 @@ def main() -> None:
         action="store_true",
         help="Upload a small set instead: the first 4 train scenarios (3 train, 1 held out).",
     )
-    parser.add_argument(
-        "--audit-evidence-dir", type=Path, help="Export selected TGC tasks and audit evidence locally."
-    )
-    parser.add_argument(
-        "--task-id", action="append", help="Official task ID to include in the audit export. Repeat as needed."
-    )
     args = parser.parse_args()
-    if args.audit_evidence_dir is not None:
-        if not args.tgc or not args.task_id or args.full or args.quickstart:
-            parser.error("--audit-evidence-dir requires --tgc and at least one --task-id")
-        from audit_evidence import export_audit_dataset
-
-        export_audit_dataset(args.audit_evidence_dir.resolve(), args.task_id)
-        return
-    if args.task_id:
-        parser.error("--task-id requires --audit-evidence-dir")
     if args.quickstart and args.tgc:
         parser.error("--quickstart is not supported with --tgc")
     quick = args.quickstart

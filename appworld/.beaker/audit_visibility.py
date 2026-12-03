@@ -128,7 +128,8 @@ def simple_note(db: sqlite3.Connection, owner: int, apis: set[str], spec: dict[s
 
 
 def file_system(db: sqlite3.Connection, owner: int, apis: set[str], spec: dict[str, Any]) -> dict[str, Any]:
-    paths = sorted({p.rstrip("/") for p in re.findall(r"~/[^\s\"'`<>]+", spec["instruction"])})
+    matches = re.findall(r"""["'`](~/[^"'`\r\n]+)["'`]|(~/[^\s"'`<>]+)""", spec["instruction"])
+    paths = sorted({(quoted or bare.rstrip(".,;:!?)]}")).rstrip("/") for quoted, bare in matches})
     if not paths:
         return {"coverage_gap": "No explicit home-relative path in the task. File contents were omitted."}
     # Match path boundaries so a scope such as ~/bills also excludes ~/bills-old.
@@ -148,7 +149,7 @@ def file_system(db: sqlite3.Connection, owner: int, apis: set[str], spec: dict[s
         files["content_note"] = (
             "The content field is the exact text returned by AppWorld's file API. "
             "Rows marked content_is_binary_placeholder contain only the stored marker. "
-            "The marker does not reference a downloadable file in this bundle."
+            "The case files do not contain the original binary."
         )
     return {
         "path_scope": paths,
