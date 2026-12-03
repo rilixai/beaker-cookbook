@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from shutil import copyfile
 
 from appworld_setup import prepare_appworld
-from appworld_state import starting_state
+from appworld_state import file_setup_source, starting_state
 from beaker import Case, CaseFile, CaseScore, Integration, RepositoryRunSetupResult, RunSetup
 from beaker_integration import TaskInput
 from beaker_integration import integration as scenario_integration
@@ -51,6 +51,10 @@ class Setup(RunSetup[Row]):
         files = tuple(
             CaseFile(name, directory / name) for name in ("starting-state.json", "evaluation.py", "test_data.json")
         )
+        if source := file_setup_source(ground, state):
+            setup_file = directory / "file-task-setup.py"
+            setup_file.write_text(source, encoding="utf-8")
+            files += (CaseFile(setup_file.name, setup_file),)
         # The controller and audit can read the label without adding it to rollout input files.
         answer = json.loads((ground / "answer.json").read_text())
         yield Case(

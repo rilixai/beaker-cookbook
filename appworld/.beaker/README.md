@@ -17,4 +17,6 @@ The loader uses the data from rollout setup and applies the task's database
 changes to in-memory copies. Starting state covers task-user-visible records
 for Spotify, Phone, Venmo, Simple Note, and File System. It marks truncated
 views, unsupported apps, and binary placeholders. File contents are scoped to
-home-relative paths named in the task.
+home-relative paths named in the task. The evidence identifies files unchanged
+from the base snapshot and includes task setup source when a binary placeholder
+is present.
