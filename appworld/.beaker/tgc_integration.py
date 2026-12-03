@@ -3,10 +3,11 @@
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from shutil import copyfile
 
 from appworld_setup import prepare_appworld
-from appworld_state import file_setup_source, starting_state
+from appworld_state import action_source, file_setup_source, grader_metadata, starting_state
 from beaker import Case, CaseFile, CaseScore, Integration, RepositoryRunSetupResult, RunSetup
 from beaker_integration import TaskInput
 from beaker_integration import integration as scenario_integration
@@ -26,7 +27,10 @@ class Setup(RunSetup[Row]):
 
     @asynccontextmanager
     async def prepare_run(self, *, runtime):
+        import appworld
+
         self.data = prepare_appworld() / "data"
+        self.apps = Path(appworld.__file__).parent / "apps"
         self.allowed_tasks = {
             task_id
             for split in ("train", "dev")
@@ -44,25 +48,29 @@ class Setup(RunSetup[Row]):
         if row.input.instruction != specs["instruction"] or row.expected != requirements:
             raise ValueError(f"Task {row.id} does not match the official instructions and requirements")
         directory = runtime.case_files_dir(row.id)
-        state = starting_state(self.data, task_dir, specs)
+        required_apis = set(json.loads((ground / "required_apis.json").read_text()))
+        state = starting_state(self.data, task_dir, specs, required_apis)
         (directory / "starting-state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         copyfile(ground / "evaluation.py", directory / "evaluation.py")
         copyfile(ground / "test_data.json", directory / "test_data.json")
         files = tuple(
             CaseFile(name, directory / name) for name in ("starting-state.json", "evaluation.py", "test_data.json")
         )
-        if source := file_setup_source(ground, state):
-            setup_file = directory / "file-task-setup.py"
-            setup_file.write_text(source, encoding="utf-8")
-            files += (CaseFile(setup_file.name, setup_file),)
+        for name, source in (
+            ("file-task-setup.py", file_setup_source(ground, state)),
+            ("app-actions.py", action_source(self.apps, required_apis)),
+        ):
+            if source:
+                path = directory / name
+                path.write_text(source, encoding="utf-8")
+                files += (CaseFile(name, path),)
         # The controller and audit can read the label without adding it to rollout input files.
-        answer = json.loads((ground / "answer.json").read_text())
         yield Case(
             id=row.id,
             input=row.input.model_dump(),
             expected=row.expected,
             files=files,
-            metadata={"official_answer": answer},
+            metadata=grader_metadata(ground, required_apis),
         )
 
 

@@ -12,10 +12,31 @@ from typing import Any
 from audit_visibility import PROJECTORS, account_id, phone_venmo_links
 
 
-def starting_state(data: Path, task: Path, specs: dict[str, Any]) -> dict[str, Any]:
+# Select source by the task's declared APIs. Only include the named endpoints
+# and model hooks that explain their database writes.
+ACTION_SOURCE = {
+    "spotify.review_song": ("SongReview",),
+    "spotify.update_song_review": ("SongReview",),
+    "venmo.show_social_feed": (),
+    "venmo.like_transaction": ("TransactionLike",),
+    "venmo.create_transaction": (),
+    "phone.send_text_message": (),
+}
+GRADER_FIELDS = {
+    "spotify.review_song": {"to_add_review_song_ids", "to_update_review_song_ids"},
+    "spotify.update_song_review": {"to_add_review_song_ids", "to_update_review_song_ids"},
+    "venmo.like_transaction": {
+        "recent_transaction_ids",
+        "relative_transaction_ids",
+        "recent_relative_transaction_ids",
+    },
+    "venmo.create_transaction": {"grocery_cost", "friend_phone_user_id", "friend_venmo_user_id"},
+}
+
+
+def starting_state(data: Path, task: Path, specs: dict[str, Any], required_apis: set[str]) -> dict[str, Any]:
     ground = task / "ground_truth"
     required_apps = set(json.loads((ground / "required_apps.json").read_text()))
-    required_apis = json.loads((ground / "required_apis.json").read_text())
     state = {}
     with ExitStack() as stack:
         dbs = {}
@@ -58,6 +79,39 @@ def starting_state(data: Path, task: Path, specs: dict[str, Any]) -> dict[str, A
         "unsupported_apps": sorted(required_apps - PROJECTORS.keys()),
         "data": state,
     }
+
+
+def action_source(apps: Path, required_apis: set[str]) -> str:
+    excerpts = []
+    hooks: dict[str, set[str]] = {}
+    for api in sorted(required_apis & ACTION_SOURCE.keys()):
+        app, name = api.split(".")
+        source = (apps / app / "apis.py").read_text(encoding="utf-8")
+        for node in parse(source).body:
+            if isinstance(node, FunctionDef) and node.name == name:
+                excerpts.append(f"# apps/{app}/apis.py:{node.lineno}\n{get_source_segment(source, node)}")
+        hooks.setdefault(app, set()).update(ACTION_SOURCE[api])
+    for app, classes in sorted(hooks.items()):
+        if not classes:
+            continue
+        source = (apps / app / "models.py").read_text(encoding="utf-8")
+        for cls in parse(source).body:
+            if isinstance(cls, ClassDef) and cls.name in classes:
+                for node in cls.body:
+                    if isinstance(node, FunctionDef) and node.name == "_post_change":
+                        excerpts.append(
+                            f"# apps/{app}/models.py:{node.lineno} ({cls.name})\n{get_source_segment(source, node)}"
+                        )
+    return "\n\n".join(excerpts)
+
+
+def grader_metadata(ground: Path, required_apis: set[str]) -> dict[str, Any]:
+    metadata = {"official_answer": json.loads((ground / "answer.json").read_text())}
+    fields = set().union(*(GRADER_FIELDS[api] for api in required_apis & GRADER_FIELDS.keys()))
+    if fields:
+        private = json.loads((ground / "private_data.json").read_text())
+        metadata["grader_inputs"] = {key: private[key] for key in sorted(fields & private.keys())}
+    return metadata
 
 
 def file_setup_source(ground: Path, state: dict[str, Any]) -> str:

@@ -41,23 +41,43 @@ def account_id(db: sqlite3.Connection, field: str, value: str) -> int:
 
 
 def spotify(db: sqlite3.Connection, owner: int, apis: set[str], spec: dict[str, Any]) -> dict[str, Any]:
-    return {
+    result = {
         "playlists": view(db, "SELECT id, title, is_public FROM playlists WHERE user_id = ? ORDER BY id", owner),
         "playlist_song_membership": view(
             db,
-            """SELECT m.playlist_id, s.id AS song_id, s.title, s.like_count, s.play_count
+            """SELECT m.playlist_id, s.id AS song_id, s.title, s.genre, s.like_count, s.play_count
             FROM playlist_songs m JOIN songs s ON s.id = m.song_id JOIN playlists p ON p.id = m.playlist_id
             WHERE p.user_id = ? ORDER BY s.like_count DESC, m.playlist_id, s.id""",
             owner,
         ),
         "song_library": view(
             db,
-            """SELECT s.id AS song_id, s.title, s.like_count, s.play_count
+            """SELECT s.id AS song_id, s.title, s.genre, s.like_count, s.play_count
             FROM user_library_songs l JOIN songs s ON s.id = l.song_id
             WHERE l.user_id = ? ORDER BY s.id""",
             owner,
         ),
     }
+    if "show_album_library" in apis:
+        result["album_song_membership"] = view(
+            db,
+            """SELECT l.album_id, s.id AS song_id, s.title, s.genre, s.play_count
+            FROM user_library_albums l JOIN songs s ON s.album_id = l.album_id
+            WHERE l.user_id = ? ORDER BY l.album_id, s.id""",
+            owner,
+        )
+    if apis & {"show_liked_songs", "review_song", "update_song_review"}:
+        result["liked_songs_and_ratings"] = view(
+            db,
+            """SELECT l.song_id, r.rating FROM song_likes l
+            LEFT JOIN song_reviews r ON r.song_id = l.song_id AND r.user_id = l.user_id
+            WHERE l.user_id = ?1 AND EXISTS (
+                SELECT 1 FROM playlist_songs m JOIN playlists p ON p.id = m.playlist_id
+                WHERE m.song_id = l.song_id AND p.user_id = ?1
+            ) ORDER BY l.song_id""",
+            owner,
+        )
+    return result
 
 
 def phone(db: sqlite3.Connection, owner: int, apis: set[str], spec: dict[str, Any]) -> dict[str, Any]:

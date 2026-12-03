@@ -10,8 +10,9 @@ Setup, datasets, and objectives are in the [main README](../README.md#beaker-int
 ### TGC dataset audit evidence
 
 Use the normal TGC dataset and integration configuration. Dataset audits
-receive the starting state and grader through case files. The official answer
-is case metadata and stays out of the rollout input.
+receive the starting state, grader, and relevant AppWorld action source
+through case files. The official answer and selected private grading inputs
+are case metadata and stay out of the rollout input.
 
 The loader uses the data from rollout setup and applies the task's database
 changes to in-memory copies. Starting state covers task-user-visible records
