@@ -9,8 +9,10 @@ limit), ``decide.py`` (the request guard and every traced model call),
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -78,7 +80,7 @@ class Setup(RunSetup[Row]):
 
 
 def _decision_target(runtime: RolloutRuntime[Any]) -> DecisionTarget:
-    """The run's selected decision model through Beaker's gateway; else native Jev."""
+    """Select the decision request target for hosted and direct runs."""
     if runtime.model:
         target = inference_target(runtime)
         return DecisionTarget(
@@ -88,6 +90,10 @@ def _decision_target(runtime: RolloutRuntime[Any]) -> DecisionTarget:
             base_url=target.base_url,
             api_key=target.api_key,
         )
+    # Hosted decision comparisons keep runtime.model unset and route the native request
+    # through the gateway, where the comparison token selects the responding model.
+    if os.environ.get("BEAKER_INFERENCE_BASE_URL") and os.environ.get("BEAKER_INFERENCE_API_KEY"):
+        return replace(DEFAULT_TARGET, expected_model=None)
     return DEFAULT_TARGET
 
 

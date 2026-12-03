@@ -134,6 +134,31 @@ async def test_a_model_choice_reroutes_decision_calls_through_the_gateway(
     assert call.attributes["server_address"] == "gateway.example"
 
 
+async def test_hosted_decision_comparison_accepts_the_gateway_selected_model(
+    integration: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = await load_case(integration)
+    model = "openrouter:liquid/d1-ultra"
+    received: list[dict[str, Any]] = []
+    monkeypatch.setenv("BEAKER_INFERENCE_BASE_URL", "https://gateway.example/v1/llm")
+    monkeypatch.setenv("BEAKER_INFERENCE_API_KEY", "offline-test-key")
+    monkeypatch.setattr(
+        decide, "AsyncTypeSafeClient", lambda **kw: fake_api.client(received, model=model, choose=choose_walkthrough())
+    )
+    monkeypatch.chdir(ROOT)
+
+    result = await integration.run_case(case_input=case.input, runtime=runtime())
+
+    assert result.output["outcome"] == {"won": True, "steps": 4, "hit_step_limit": False, "error": None}
+    assert result.output["models"] == [model]
+    assert [payload["model"] for payload in received] == [decide.MODEL] * 4
+
+    monkeypatch.delenv("BEAKER_INFERENCE_BASE_URL")
+    monkeypatch.delenv("BEAKER_INFERENCE_API_KEY")
+    native = await integration.run_case(case_input=case.input, runtime=runtime())
+    assert native.output["outcome"]["error"] == f"malformed_answer: model_version_changed: {model}"
+
+
 async def test_a_candidate_chat_call_is_traced_and_follows_the_run_model(
     integration: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
