@@ -124,13 +124,16 @@ class Setup(RunSetup[Row]):
                 "set TOOLATHLON_CONFIG_JSON or TOOLATHLON_CONFIG_DIR before launching"
             )
         files: list[CaseFile] = []
-        if row.id == "excel-data-transformation":
-            workspace = self.source / "tasks/finalpool" / row.id / "initial_workspace"
-            staging = runtime.case_files_dir(row.id)
-            for name in ("Format_Example.xlsx", "Household_Appliances.xlsx"):
-                path = staging / name
-                shutil.copyfile(workspace / name, path)
-                files.append(CaseFile(name, path))
+        workspace = self.source / "tasks/finalpool" / row.id / "initial_workspace"
+        staging = runtime.case_files_dir(row.id)
+        for source_file in sorted(workspace.rglob("*")):
+            if not source_file.is_file() or source_file.is_symlink():
+                continue
+            relative = source_file.relative_to(workspace)
+            staged = staging / relative
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source_file, staged)
+            files.append(CaseFile(relative.as_posix(), staged))
         yield Case(
             id=row.id,
             input=row.input.model_dump(),
