@@ -112,17 +112,65 @@ def test_corrupt_download_fails_closed(tmp_path: Path, monkeypatch: pytest.Monke
     assert not any(tmp_path.rglob("*.json"))
 
 
-async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType) -> None:
+async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType, tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         data.Row.model_validate({"id": "x", "input": {"domain": "telecom", "task_id": "0"}})
     with pytest.raises(ValidationError):
         data.Row.model_validate({"id": "x", "input": {"domain": "airline", "task_id": "0"}, "expected": {"a": 1}})
     setup = integration.Setup()
-    cases = [case async for case in setup.load_cases(data.row_for("airline", "0"), runtime=None)]
+    runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
+    cases = [case async for case in setup.load_cases(data.row_for("airline", "0"), runtime=runtime)]
     assert cases[0].input == {"domain": "airline", "task_id": "0"}
+    assert {"task.json", "policy.md", "starting-state.json", "grader/evaluator.py"} <= {
+        file.name for file in cases[0].files
+    }
     with pytest.raises(KeyError, match="unknown tau2 airline"):
-        async for _ in setup.load_cases(data.row_for("airline", "9999"), runtime=None):
+        async for _ in setup.load_cases(data.row_for("airline", "9999"), runtime=runtime):
             pass
+
+
+@pytest.mark.parametrize(
+    ("domain", "task_id", "user_id", "component"),
+    [
+        ("airline", "39", "amelia_davis_8890", "evaluator_communicate.py"),
+        ("airline", "9", "aarav_ahmed_6699", "evaluator_communicate.py"),
+        ("retail", "52", "sofia_li_9219", "evaluator_nl_assertions.py"),
+        ("retail", "24", "sofia_hernandez_5364", "evaluator_nl_assertions.py"),
+    ],
+)
+async def test_reviewed_cases_attach_pinned_evidence(
+    integration: ModuleType, tmp_path: Path, domain: data.Domain, task_id: str, user_id: str, component: str
+) -> None:
+    row = data.row_for(domain, task_id)
+    runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
+    (case,) = [case async for case in integration.Setup().load_cases(row, runtime=runtime)]
+    files = {file.name: file.path for file in case.files}
+    assert all(path.is_relative_to(tmp_path / row.id) for path in files.values())
+    assert json.loads(files["task.json"].read_bytes()) == benchmark.task(domain, task_id).model_dump(mode="json")
+    assert files["policy.md"].read_bytes() == (data.data_dir() / "tau2/domains" / domain / "policy.md").read_bytes()
+    source = json.loads((data.data_dir() / "tau2/domains" / domain / "db.json").read_bytes())
+    state = json.loads(files["starting-state.json"].read_bytes())
+    assert state["users"] == {user_id: source["users"][user_id]}
+    table = "reservations" if domain == "airline" else "orders"
+    assert state[table] == {key: source[table][key] for key in source["users"][user_id][table]}
+    if domain == "airline":
+        for reservation in state["reservations"].values():
+            for segment in reservation["flights"]:
+                key, date = segment["flight_number"], segment["date"]
+                assert state["flights"][key]["dates"][date] == source["flights"][key]["dates"][date]
+        if task_id == "9":
+            # Preserve the direct-route lookup even when the database has no matching flight on that date.
+            assert {"origin": "MCO", "destination": "SEA", "date": "2024-05-13"} in state["flight_queries"]
+            assert not any(
+                flight["origin"] == "MCO" and flight["destination"] == "SEA" and "2024-05-13" in flight["dates"]
+                for flight in state["flights"].values()
+            )
+    else:
+        for order in state["orders"].values():
+            for item in order["items"]:
+                key = item["product_id"]
+                assert state["products"][key] == source["products"][key]
+    assert all(files[f"grader/{name}"].stat().st_size for name in ("evaluator.py", "database_scoring.py", component))
 
 
 # --- run_case: the agent follows runtime.model, the simulator never does -----------------------
