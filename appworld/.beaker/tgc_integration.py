@@ -1,9 +1,12 @@
 """Binary Task Goal Completion: one task per case, no partial credit."""
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from appworld_setup import prepare_appworld
+from appworld_state import stage_task_evidence
 from beaker import Case, CaseScore, Integration, RepositoryRunSetupResult, RunSetup
 from beaker_integration import TaskInput
 from beaker_integration import integration as scenario_integration
@@ -23,25 +26,34 @@ class Setup(RunSetup[Row]):
 
     @asynccontextmanager
     async def prepare_run(self, *, runtime):
-        self.root = prepare_appworld()
+        import appworld
+
+        self.data = prepare_appworld() / "data"
+        self.apps = Path(appworld.__file__).parent / "apps"
+        self.allowed_tasks = {
+            task_id
+            for split in ("train", "dev")
+            for task_id in (self.data / f"datasets/{split}.txt").read_text().splitlines()
+        }
         yield {"repository": RepositoryRunSetupResult()}
 
     async def load_cases(self, row: Row, *, runtime) -> AsyncIterator[Case]:
-        import json
-
-        allowed = {
-            task_id
-            for split in ("train", "dev")
-            for task_id in (self.root / f"data/datasets/{split}.txt").read_text().splitlines()
-        }
-        if row.id != row.input.task_id or row.id not in allowed:
+        if row.id != row.input.task_id or row.id not in self.allowed_tasks:
             raise ValueError("Each case must identify one official train/dev task")
-        task_dir = self.root / "data/tasks" / row.id
+        task_dir = self.data / "tasks" / row.id
+        ground = task_dir / "ground_truth"
         specs = json.loads((task_dir / "specs.json").read_text())
-        requirements = json.loads((task_dir / "ground_truth/test_data.json").read_text())
+        requirements = json.loads((ground / "test_data.json").read_text())
         if row.input.instruction != specs["instruction"] or row.expected != requirements:
             raise ValueError(f"Task {row.id} does not match the official instructions and requirements")
-        yield Case(id=row.id, input=row.input.model_dump(), expected=row.expected)
+        files, metadata = stage_task_evidence(self.data, self.apps, task_dir, specs, runtime.case_files_dir(row.id))
+        yield Case(
+            id=row.id,
+            input=row.input.model_dump(),
+            expected=row.expected,
+            files=files,
+            metadata=metadata,
+        )
 
 
 async def run_case(*, case_input, runtime):
