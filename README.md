@@ -34,8 +34,11 @@ research, knowledge work, app control, and enterprise automation.
 | [`appworld/`](appworld/) | AppWorld: an agent that drives simulated apps by writing code. Built on the OpenAI Agents SDK, scored with TGC/SGC. |
 | [`toolathlon/`](toolathlon/) | Toolathlon's original OpenAI Agents SDK baseline on all 108 tasks through its Linux containerized runner, plus a native quickstart. Standalone recipe with official MCP tools and evaluators. |
 | [`harvey_lab/`](harvey_lab/) | A junior-lawyer agent on Harvey's Legal Agent Benchmark: reads a case folder, writes the deliverables, gets graded criterion by criterion by an LLM judge. |
-| [`automationbench/`](automationbench/) | Zapier AutomationBench: a tool-calling agent on `verifiers` that can read a `skills/` folder — edit the skills, rerun, watch the score move. |
+| [`automationbench/`](automationbench/) | AutomationBench-PI: 800 published tasks with 25 exclusions and a tool-calling agent that can read a `skills/` folder — edit the skills, rerun, watch the score move. |
+| [`tau2_bench/`](tau2_bench/) | τ²-bench airline and retail: a customer-service agent in full conversations with a fixed LLM user simulator. Optimize the agent's instructions and loop; scored by τ²-bench's own evaluator. |
 | [`jev_banking77/`](jev_banking77/) | BANKING77: native Jev decisions route banking support messages to 77 intents. Optimize instructions and intent descriptions against fixed labels and exact-match scoring. |
+| [`alfworld/`](alfworld/) | ALFWorld: a household agent in text games that picks every action with native Jev decisions, one Choice question per step over the admissible commands. Optimize the instructions and agent loop; scored by task success within 50 steps. |
+| [`clinc150_router/`](clinc150_router/) | CLINC150: a chat-model router sends virtual-assistant requests to 150 intents or out-of-scope. Optimize the prompts and router code for accuracy and track in-scope accuracy and out-of-scope recall separately. |
 
 Each recipe is a standalone uv project with its own README covering setup, commands, and expected scores.
 
