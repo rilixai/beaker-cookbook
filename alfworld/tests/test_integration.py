@@ -63,10 +63,14 @@ def integration() -> ModuleType:
     return module
 
 
-async def load_case(integration: ModuleType) -> Case:
+@pytest.fixture
+async def case(integration: ModuleType, tmp_path: Path) -> Case:
     setup = integration.Setup()
+    case_dir = tmp_path / "case-files"
+    case_dir.mkdir()
+    setup_runtime = SimpleNamespace(case_files_dir=lambda _case_id: case_dir)
     async with setup.prepare_run(runtime=None):
-        cases = [c async for c in setup.load_cases(fake_api.row(), runtime=None)]
+        cases = [c async for c in setup.load_cases(fake_api.row(), runtime=setup_runtime)]
     assert len(cases) == 1
     return cases[0]
 
@@ -76,11 +80,13 @@ def runtime(model: str | None = None) -> SimpleNamespace:
 
 
 async def test_run_case_traces_each_decision_call_and_scores_a_win(
-    integration: ModuleType, monkeypatch: pytest.MonkeyPatch
+    integration: ModuleType, case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    case = await load_case(integration)
     assert set(case.input) == {"id", "split", "game"} and case.expected == {"task_type": "pick_and_place_simple"}
-    assert [(file.name, file.path) for file in case.files] == [("game.tw-pddl", fake_api.game_path())]
+    (file,) = case.files
+    assert file.name == "game.tw-pddl"
+    assert file.path.parent.name == "case-files"
+    assert file.path.read_bytes() == fake_api.game_path().read_bytes()
     received: list[dict[str, Any]] = []
     monkeypatch.setattr(
         decide, "AsyncTypeSafeClient", lambda **kw: fake_api.client(received, choose=choose_walkthrough())
@@ -117,9 +123,8 @@ def choose_walkthrough() -> fake_api.Chooser:
 
 
 async def test_a_model_choice_reroutes_decision_calls_through_the_gateway(
-    integration: ModuleType, monkeypatch: pytest.MonkeyPatch
+    integration: ModuleType, case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    case = await load_case(integration)
     target = InferenceTarget(base_url="https://gateway.example", api_key="run-token", model="openrouter:decider-1")
     monkeypatch.setattr(integration, "inference_target", lambda runtime: target)
     monkeypatch.chdir(ROOT)
@@ -136,9 +141,8 @@ async def test_a_model_choice_reroutes_decision_calls_through_the_gateway(
 
 
 async def test_hosted_decision_comparison_accepts_the_gateway_selected_model(
-    integration: ModuleType, monkeypatch: pytest.MonkeyPatch
+    integration: ModuleType, case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    case = await load_case(integration)
     model = "openrouter:liquid/d1-ultra"
     received: list[dict[str, Any]] = []
     monkeypatch.setenv("BEAKER_INFERENCE_BASE_URL", "https://gateway.example/v1/llm")
@@ -161,9 +165,8 @@ async def test_hosted_decision_comparison_accepts_the_gateway_selected_model(
 
 
 async def test_a_candidate_chat_call_is_traced_and_follows_the_run_model(
-    integration: ModuleType, monkeypatch: pytest.MonkeyPatch
+    integration: ModuleType, case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    case = await load_case(integration)
     requests: list[httpx.Request] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -214,9 +217,8 @@ async def test_a_candidate_chat_call_is_traced_and_follows_the_run_model(
 
 
 async def test_request_errors_are_failed_cases_and_transient_errors_retry(
-    integration: ModuleType, monkeypatch: pytest.MonkeyPatch
+    integration: ModuleType, case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    case = await load_case(integration)
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(decide, "AsyncTypeSafeClient", lambda **kw: fake_api.client(status=400))
     result = await integration.run_case(case_input=case.input, runtime=runtime())
