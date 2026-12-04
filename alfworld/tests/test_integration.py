@@ -80,6 +80,7 @@ async def test_run_case_traces_each_decision_call_and_scores_a_win(
 ) -> None:
     case = await load_case(integration)
     assert set(case.input) == {"id", "split", "game"} and case.expected == {"task_type": "pick_and_place_simple"}
+    assert [(file.name, file.path) for file in case.files] == [("game.tw-pddl", fake_api.game_path())]
     received: list[dict[str, Any]] = []
     monkeypatch.setattr(
         decide, "AsyncTypeSafeClient", lambda **kw: fake_api.client(received, choose=choose_walkthrough())

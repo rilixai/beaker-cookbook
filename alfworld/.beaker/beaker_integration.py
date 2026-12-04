@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 from beaker import (
     Case,
+    CaseFile,
     CaseResult,
     CaseScore,
     Check,
@@ -70,12 +71,14 @@ class Setup(RunSetup[Row]):
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
         del runtime
-        if not (self.root / row.input.game).is_file():
+        game = self.root / row.input.game
+        if not game.is_file():
             raise ValueError(f"Game file missing for {row.id}")
         yield Case(
             id=row.id,
             input={"id": row.id, **row.input.model_dump(mode="json")},
             expected=row.expected.model_dump(mode="json"),
+            files=(CaseFile(game.name, game),),
         )
 
 
