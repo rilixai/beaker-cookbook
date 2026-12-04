@@ -15,6 +15,7 @@ from typing import Any
 import openai
 from beaker import (
     Case,
+    CaseFile,
     CaseResult,
     CaseScore,
     Integration,
@@ -29,6 +30,7 @@ from beaker import (
 
 from tau2_bench import benchmark, scoring
 from tau2_bench.agent import Agent, load_instructions
+from tau2_bench.audit_evidence import AUDIT_CASES, stage_audit_evidence
 from tau2_bench.data import Row, TaskRef
 from tau2_bench.llm import ChatModel
 
@@ -37,9 +39,12 @@ class Setup(RunSetup[Row]):
     row_model = Row
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
-        del runtime
-        benchmark.task(row.input.domain, row.input.task_id)  # unknown task IDs fail here
-        yield Case(id=row.id, input=row.input.model_dump(), expected={})
+        ref = row.input
+        task = benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
+        files: tuple[CaseFile, ...] = ()
+        if (ref.domain, ref.task_id) in AUDIT_CASES:
+            files = stage_audit_evidence(ref, task, runtime.case_files_dir(row.id))
+        yield Case(id=row.id, input=ref.model_dump(), expected={}, files=files)
 
 
 def chat_model(runtime: RolloutRuntime[Any]) -> ChatModel:
