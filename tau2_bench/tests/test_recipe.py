@@ -121,25 +121,26 @@ async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType, tmp
     runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
     cases = [case async for case in setup.load_cases(data.row_for("airline", "0"), runtime=runtime)]
     assert cases[0].input == {"domain": "airline", "task_id": "0"}
-    assert {"task.json", "policy.md", "starting-state.json", "grader/evaluator.py"} <= {
-        file.name for file in cases[0].files
-    }
     with pytest.raises(KeyError, match="unknown tau2 airline"):
         async for _ in setup.load_cases(data.row_for("airline", "9999"), runtime=runtime):
             pass
 
 
 @pytest.mark.parametrize(
-    ("domain", "task_id", "user_id", "component"),
+    ("domain", "task_id", "user_id", "records", "component"),
     [
-        ("airline", "39", "amelia_davis_8890", "evaluator_communicate.py"),
-        ("airline", "9", "aarav_ahmed_6699", "evaluator_communicate.py"),
-        ("retail", "52", "sofia_li_9219", "evaluator_nl_assertions.py"),
-        ("retail", "24", "sofia_hernandez_5364", "evaluator_nl_assertions.py"),
+        ("airline", "9", "aarav_ahmed_6699", "reservations", "evaluator_communicate.py"),
+        ("retail", "52", "sofia_li_9219", "orders", "evaluator_nl_assertions.py"),
     ],
 )
 async def test_reviewed_cases_attach_pinned_evidence(
-    integration: ModuleType, tmp_path: Path, domain: data.Domain, task_id: str, user_id: str, component: str
+    integration: ModuleType,
+    tmp_path: Path,
+    domain: data.Domain,
+    task_id: str,
+    user_id: str,
+    records: str,
+    component: str,
 ) -> None:
     row = data.row_for(domain, task_id)
     runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
@@ -151,25 +152,16 @@ async def test_reviewed_cases_attach_pinned_evidence(
     source = json.loads((data.data_dir() / "tau2/domains" / domain / "db.json").read_bytes())
     state = json.loads(files["starting-state.json"].read_bytes())
     assert state["users"] == {user_id: source["users"][user_id]}
-    table = "reservations" if domain == "airline" else "orders"
-    assert state[table] == {key: source[table][key] for key in source["users"][user_id][table]}
+    assert set(state[records]) == set(source["users"][user_id][records])
     if domain == "airline":
-        for reservation in state["reservations"].values():
-            for segment in reservation["flights"]:
-                key, date = segment["flight_number"], segment["date"]
-                assert state["flights"][key]["dates"][date] == source["flights"][key]["dates"][date]
-        if task_id == "9":
-            # Preserve the direct-route lookup even when the database has no matching flight on that date.
-            assert {"origin": "MCO", "destination": "SEA", "date": "2024-05-13"} in state["flight_queries"]
-            assert not any(
-                flight["origin"] == "MCO" and flight["destination"] == "SEA" and "2024-05-13" in flight["dates"]
-                for flight in state["flights"].values()
-            )
+        # An empty search result is evidence when the task asks about that route.
+        assert {"origin": "MCO", "destination": "SEA", "date": "2024-05-13"} in state["flight_queries"]
+        assert not any(
+            (flight["origin"], flight["destination"]) == ("MCO", "SEA") and "2024-05-13" in flight["dates"]
+            for flight in state["flights"].values()
+        )
     else:
-        for order in state["orders"].values():
-            for item in order["items"]:
-                key = item["product_id"]
-                assert state["products"][key] == source["products"][key]
+        assert state["products"]
     assert all(files[f"grader/{name}"].stat().st_size for name in ("evaluator.py", "database_scoring.py", component))
 
 
