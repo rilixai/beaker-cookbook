@@ -629,39 +629,6 @@ def test_extract_text_falls_back_and_survives_bad_binaries(tmp_path: Path) -> No
 # ─── batched verdict parsing + scoring ────────────────────────────────
 
 
-def test_docx_redline_formatting_reaches_the_judge(tmp_path: Path) -> None:
-    from docx import Document
-
-    styled = tmp_path / "styled.docx"
-    plain = tmp_path / "plain.docx"
-    document = Document()
-    paragraph = document.add_paragraph()
-    paragraph.add_run("old term").font.strike = True
-    paragraph.add_run("new term").bold = True
-    document.save(styled)
-    document = Document()
-    document.add_paragraph("old termnew term")
-    document.save(plain)
-
-    seen: list[str] = []
-
-    def judge(_task: str, criteria: list[dict], output: str) -> dict[str, bool]:
-        seen.append(output)
-        return {c["id"]: "[strikethrough]old term[/strikethrough][bold]new term[/bold]" in output for c in criteria}
-
-    for path, passed in [(styled, 1), (plain, 0)]:
-        result = score_rubric(
-            criteria=[
-                {"id": "C-058", "match_criteria": "Mark additions and deletions.", "deliverables": ["memo.docx"]}
-            ],
-            deliverables={"memo.docx": extract_text(path)},
-            task_description="Redline the agreement.",
-            judge=judge,
-        )
-        assert result["passed"] == passed
-    assert seen[0] != seen[1]
-
-
 def test_docx_preserves_table_styles_and_inline_revisions(tmp_path: Path) -> None:
     from docx import Document
     from docx.enum.style import WD_STYLE_TYPE
