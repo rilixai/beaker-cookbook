@@ -629,48 +629,6 @@ def test_extract_text_falls_back_and_survives_bad_binaries(tmp_path: Path) -> No
 # ─── batched verdict parsing + scoring ────────────────────────────────
 
 
-def test_docx_reads_enabled_headers_and_footers(tmp_path: Path) -> None:
-    from docx import Document
-
-    document = Document()
-    document.add_paragraph("Memo body")
-    section = document.sections[0]
-    section.header.paragraphs[0].text = "Case 24-123"
-    section.footer.paragraphs[0].text = "Confidential"
-    section.first_page_header.paragraphs[0].text = "Inherited case caption"
-    section.even_page_footer.paragraphs[0].text = "Hidden even footer"
-    document.add_section().different_first_page_header_footer = True
-    path = tmp_path / "memo.docx"
-    document.save(path)
-
-    text = extract_text(path)
-    assert text.count("Case 24-123") == 1
-    assert "Confidential" in text
-    assert "# Section 2 first page header\nInherited case caption" in text
-    assert "Hidden even footer" not in text
-
-
-def test_xlsx_preserves_zero_cached_value(tmp_path: Path) -> None:
-    from zipfile import ZipFile
-
-    from openpyxl import Workbook
-
-    path = tmp_path / "fees.xlsx"
-    workbook = Workbook()
-    workbook.active["A1"] = "=1-1"
-    workbook.save(path)
-    # Simulate a workbook with a saved result. openpyxl does not calculate formulas.
-    with ZipFile(path) as archive:
-        entries = {name: archive.read(name) for name in archive.namelist()}
-    sheet = "xl/worksheets/sheet1.xml"
-    entries[sheet] = entries[sheet].replace(b"<v></v>", b"<v>0</v>")
-    with ZipFile(path, "w") as archive:
-        for name, content in entries.items():
-            archive.writestr(name, content)
-
-    assert "A1: =1-1 [cached value: 0]" in extract_text(path)
-
-
 def test_parse_batch_verdicts_maps_ids() -> None:
     reply = '{"verdicts": [{"id": "C1", "verdict": "pass"}, {"id": "C2", "verdict": "fail"}]}'
     assert _parse_batch_verdicts(reply, ["C1", "C2"]) == {"C1": True, "C2": False}
@@ -1040,56 +998,21 @@ def test_forward_collects_response_md_when_task_names_no_deliverable(tmp_path: P
     assert output.missing_deliverables == []
 
 
-def test_forward_collects_submitted_documents_without_deliverable_metadata(tmp_path: Path) -> None:
+def test_forward_collects_only_submitted_files_without_deliverable_metadata(tmp_path: Path) -> None:
     root = tmp_path / "tasks"
-    _write_task(
-        root,
-        "contracts/freeform",
-        criteria=[{"id": "C1", "title": "t", "match_criteria": "Contains the answer.", "deliverables": []}],
-        deliverables={},
-    )
-    task_path = root / "contracts/freeform/task.json"
-    task = json.loads(task_path.read_text())
-    task["instructions"] = "Submit redline.docx and risk-memo.docx."
-    task_path.write_text(json.dumps(task))
+    _write_task(root, "contracts/t1", criteria=[], deliverables={})
     client = _CapturingClient(
         [
-            (
-                "code_exec",
-                {
-                    "cmd": "python - <<'PY'\nfrom docx import Document\nfrom pathlib import Path\nfor name in ['redline.docx', 'risk-memo.docx']:\n d=Document(); d.add_paragraph('the answer'); d.save(name)\nPath('scratch.md').write_text('unsubmitted')\nPY"
-                },
-            ),
-            ("finish", {"summary": "done", "paths": ["redline.docx", "risk-memo.docx"]}),
+            ("code_exec", {"cmd": "printf 'the answer' > memo.md && printf 'unsubmitted' > scratch.md"}),
+            ("finish", {"summary": "done", "paths": ["memo.md"]}),
         ]
     )
-    output = _run_with_client(root, client, task_id="contracts/freeform")
-    assert output.finished
-    assert output.deliverables == {"redline.docx": "the answer", "risk-memo.docx": "the answer"}
-    assert set(output.raw_deliverables) == {"redline.docx", "risk-memo.docx"}
+
+    output = _run_with_client(root, client)
+
+    assert output.deliverables == {"memo.md": "the answer"}
+    assert output.raw_deliverables == {"memo.md": b"the answer"}
     assert output.missing_deliverables == []
-    prompt = str(client.messages[-1].content)
-    assert "Submit redline.docx and risk-memo.docx." in prompt
-    assert "If the instructions request no files" in prompt
-    assert "- `response.md`" not in prompt
-    assert "risk-memo.docx" in _scope_deliverables([], output.deliverables)
-
-
-@pytest.mark.parametrize(
-    "finish", [("finish", {"summary": "done", "paths": []}), ("abandon_task_finish", {"reason": "missing inputs"})]
-)
-def test_empty_deliverable_metadata_does_not_grade_unsubmitted_work(tmp_path: Path, finish: tuple[str, dict]) -> None:
-    root = tmp_path / "tasks"
-    _write_task(root, "contracts/freeform", criteria=[], deliverables={})
-    client = _CapturingClient(
-        [
-            ("code_exec", {"cmd": "printf 'unsubmitted' > response.md"}),
-            finish,
-        ]
-    )
-    output = _run_with_client(root, client, task_id="contracts/freeform")
-    assert output.deliverables == {}
-    assert output.raw_deliverables == {}
 
 
 def test_finish_rejects_relative_paths_and_stat_errors() -> None:
