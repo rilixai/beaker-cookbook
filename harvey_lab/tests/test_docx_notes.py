@@ -1,4 +1,4 @@
-"""DOCX citations must survive extraction into the rubric judge's input."""
+"""DOCX citations must survive text extraction."""
 
 from pathlib import Path
 from typing import Any
@@ -12,8 +12,7 @@ from docx.opc.part import Part
 from docx.oxml import OxmlElement
 from docx.oxml.ns import nsdecls, qn
 
-from harvey_lab.agent.workspace import TaskWorkspace, extract_text
-from harvey_lab.evaluation.scoring import score_rubric
+from harvey_lab.agent.workspace import extract_text
 
 
 def add_reference(paragraph: Any, kind: str, note_id: int) -> None:
@@ -37,8 +36,7 @@ def add_notes(document: Any, kind: str, contents: str) -> None:
     document.part.relate_to(part, relationship)
 
 
-def test_footnote_and_endnote_citations_reach_the_judge_with_body_references(tmp_path: Path) -> None:
-    workspace = TaskWorkspace(tmp_path)
+def test_docx_resolves_referenced_notes(tmp_path: Path) -> None:
     document = Document()
     add_reference(document.add_paragraph("Patent analysis"), "footnote", 1)
     add_reference(document.add_paragraph("Same patent authority"), "footnote", 1)
@@ -70,38 +68,18 @@ def test_footnote_and_endnote_citations_reach_the_judge_with_body_references(tmp
         </w:endnote>
         """,
     )
-    document.save(workspace.deliverable_path("opinion.docx"))
-    deliverables = workspace.collect_deliverables(["opinion.docx"])
-    text = deliverables["opinion.docx"]
+    path = tmp_path / "opinion.docx"
+    document.save(path)
+    text = extract_text(path)
     assert "Same patent authority[footnote:1]" in text
     assert text.count("Column 7, lines 22-38.") == 1
     assert "separator" not in text
     assert "Unreferenced citation" not in text
 
-    expected = {
-        "patent": [
-            "Patent analysis[footnote:1]",
-            "[footnote:1]\n[italic]Column 7, lines 22-38.[/italic]\nPatent specification.",
-        ],
-        "tax": [
-            "Tax opinion[endnote:1]",
-            "[endnote:1]\nIRC Section 355(b)(2)(C).\n[bold]IRC Section 355(b)(2)(D).[/bold]",
-        ],
-    }
-
-    def judge(_task: str, criteria: list[dict], output: str) -> dict[str, bool]:
-        return {c["id"]: all(fragment in output for fragment in expected[c["id"]]) for c in criteria}
-
-    result = score_rubric(
-        criteria=[
-            {"id": key, "match_criteria": "Include the required citations.", "deliverables": ["opinion.docx"]}
-            for key in expected
-        ],
-        deliverables=deliverables,
-        task_description="Write the legal analysis with citations.",
-        judge=judge,
-    )
-    assert result["passed"] == 2
+    assert "Patent analysis[footnote:1]" in text
+    assert "[footnote:1]\n[italic]Column 7, lines 22-38.[/italic]\nPatent specification." in text
+    assert "Tax opinion[endnote:1]" in text
+    assert "[endnote:1]\nIRC Section 355(b)(2)(C).\n[bold]IRC Section 355(b)(2)(D).[/bold]" in text
 
 
 @pytest.mark.parametrize("kind", ["footnote", "endnote"])

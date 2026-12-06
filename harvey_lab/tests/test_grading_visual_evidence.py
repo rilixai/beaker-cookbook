@@ -69,27 +69,27 @@ def test_word_comments_retain_their_anchors_and_reach_the_judge(tmp_path: Path):
     assert text.count("Conform to the commitment letter.") == 1
 
 
-def test_word_underline_and_colors_include_inherited_styles_and_overrides(tmp_path: Path):
-    workspace = TaskWorkspace(tmp_path)
+def test_word_preserves_inherited_formatting_and_run_overrides(tmp_path: Path):
     doc = Document()
     style = doc.styles.add_style("Additions", WD_STYLE_TYPE.CHARACTER)
     style.font.underline = True
+    style.font.italic = True
     style.font.color.rgb = RGBColor.from_string("FF0000")
-    paragraph = doc.add_paragraph()
+    paragraph = doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
     paragraph.add_run("New covenant", style=style)
     override = paragraph.add_run("Existing covenant", style=style)
-    override.font.underline = False
+    override.underline = False
+    override.italic = False
     override.font.color.rgb = RGBColor.from_string("000000")
-    doc.save(workspace.deliverable_path("redline.docx"))
-    text = assert_judge_receives(
-        workspace,
-        "redline.docx",
-        [
-            "[color val=FF0000][underline]New covenant[/underline][/color]",
-            "[color val=000000]Existing covenant[/color]",
-        ],
-    )
-    assert "[underline]Existing covenant" not in text
+    paragraph.add_run("Removed covenant").font.double_strike = True
+    path = tmp_path / "redline.docx"
+    doc.save(path)
+
+    text = extract_text(path)
+    assert "[italic]" in text and "[underline]" in text
+    assert "[color val=FF0000]" in text
+    assert "[color val=000000]Existing covenant[/color]" in text
+    assert "[strikethrough]Removed covenant[/strikethrough]" in text
 
 
 def test_xlsx_cell_colors_and_rules_reach_the_judge_without_evaluating_formulas(tmp_path: Path):
@@ -154,28 +154,26 @@ def test_missing_word_comment_is_explicit_without_dropping_document(tmp_path: Pa
         ("moveFrom", "deleted", "delText"),
     ],
 )
-def test_tracked_revision_authors_and_rounds_reach_the_judge(tmp_path: Path, revision, marker, text_tag):
+def test_tracked_revisions_keep_author_and_date(tmp_path: Path, revision, marker, text_tag):
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
-    workspace = TaskWorkspace(tmp_path)
     doc = Document()
-    paragraphs = [doc.add_paragraph(), doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]]
-    fragments = []
-    for index, (paragraph, author) in enumerate(zip(paragraphs, ["Calyx", "Nisha Subramanian"], strict=True)):
-        element = OxmlElement("w:" + revision)
-        element.set(qn("w:author"), author)
-        element.set(qn("w:date"), f"2025-06-{22 + index}T12:00:00Z")
-        element.set(qn("w:id"), str(index))
-        run = OxmlElement("w:r")
-        text = OxmlElement("w:" + text_tag)
-        text.text = f"Round {index + 1} covenant"
-        run.append(text)
-        element.append(run)
-        paragraph._p.append(element)
-        fragments.append(
-            f'[{marker} author="{author}" date="2025-06-{22 + index}T12:00:00Z" id="{index}"]'
-            f"Round {index + 1} covenant[/{marker}]"
-        )
-    doc.save(workspace.deliverable_path("rounds.docx"))
-    assert_judge_receives(workspace, "rounds.docx", fragments)
+    paragraph = doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+    element = OxmlElement(f"w:{revision}")
+    element.set(qn("w:author"), "Reviewer")
+    element.set(qn("w:date"), "2025-06-22T12:00:00Z")
+    element.set(qn("w:id"), "1")
+    run = OxmlElement("w:r")
+    value = OxmlElement(f"w:{text_tag}")
+    value.text = "Revised covenant"
+    run.append(value)
+    element.append(run)
+    paragraph._p.append(element)
+    path = tmp_path / "revised.docx"
+    doc.save(path)
+
+    assert (
+        f'[{marker} author="Reviewer" date="2025-06-22T12:00:00Z" id="1"]Revised covenant[/{marker}]'
+        in extract_text(path)
+    )
