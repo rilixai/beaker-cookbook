@@ -52,20 +52,34 @@ DEFAULT_TIMEOUT_SECONDS = 1800
 
 _SUBPROCESS_SCRIPT = """
 import json
+import os
 import pathlib
 import sys
 
-from toolathlon_rollout import run_agent
+from toolathlon_baseline.prepare import native_path, prepared_source
+from toolathlon_diagnostics import phase
+from toolathlon_docker import run_containerized_agent
 
 request = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+max_steps = int(request["max_steps"])
+timeout = int(request["timeout"])
+if max_steps < 1 or timeout < 1:
+    raise ValueError("max_steps and timeout must be positive")
+if not os.environ.get("TOOLATHLON_OPENAI_BASE_URL"):
+    raise ValueError("Set TOOLATHLON_OPENAI_BASE_URL first")
+cache = native_path(pathlib.Path(request["cache"]))
+output = native_path(pathlib.Path(request["output"]))
+with phase("verify pinned Toolathlon source"):
+    source = prepared_source(cache)
 model_params = pathlib.Path(request["model_params"]) if request.get("model_params") else None
-summary = run_agent(
-    cache=pathlib.Path(request["cache"]),
-    output=pathlib.Path(request["output"]),
+summary = run_containerized_agent(
+    cache=cache,
+    source=source,
+    output=output,
     task=request["task"],
     model=request["model"],
-    max_steps=int(request["max_steps"]),
-    timeout=int(request["timeout"]),
+    max_steps=max_steps,
+    timeout=timeout,
     model_params=model_params,
     system_prompt=pathlib.Path(request["system_prompt"]),
 )
