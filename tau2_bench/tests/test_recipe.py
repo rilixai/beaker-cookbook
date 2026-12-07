@@ -125,25 +125,20 @@ async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType) -> 
             pass
 
 
-@pytest.mark.parametrize(
-    ("domain", "task_id", "state_keys", "component"),
-    [
-        ("airline", "39", {"reservations", "flight_status_by_date"}, "evaluator_communicate.py"),
-        ("retail", "52", {"order", "same_product_catalog"}, "evaluator_nl_assertions.py"),
-    ],
-)
-async def test_reviewed_cases_attach_pinned_evidence(
-    integration: ModuleType, tmp_path: Path, domain: data.Domain, task_id: str, state_keys: set[str], component: str
+@pytest.mark.parametrize(("domain", "task_id"), [("airline", "39"), ("retail", "52")])
+async def test_reviewed_cases_attach_only_the_support_policy(
+    integration: ModuleType, tmp_path: Path, domain: data.Domain, task_id: str
 ) -> None:
     row = data.row_for(domain, task_id)
-    runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
+    case_dir = tmp_path / row.id
+    runtime = SimpleNamespace(case_files_dir=lambda _case_id: case_dir)
     (case,) = [case async for case in integration.Setup().load_cases(row, runtime=runtime)]
-    files = {file.name: file.path for file in case.files}
-    assert all(path.is_relative_to(tmp_path / row.id) for path in files.values())
-    assert json.loads(files["task.json"].read_bytes()) == benchmark.task(domain, task_id).model_dump(mode="json")
-    assert files["policy.md"].read_bytes() == (data.data_dir() / "tau2/domains" / domain / "policy.md").read_bytes()
-    assert json.loads(files["starting-state.json"].read_bytes()).keys() == state_keys
-    assert all(files[f"grader/{name}"].stat().st_size for name in ("evaluator.py", "database_scoring.py", component))
+
+    (policy,) = case.files
+    assert policy.name == "policy.md"
+    assert policy.path == case_dir / "policy.md"
+    assert policy.path.read_bytes() == (data.data_dir() / "tau2/domains" / domain / "policy.md").read_bytes()
+    assert list(case_dir.iterdir()) == [policy.path]
 
 
 # --- run_case: the agent follows runtime.model, the simulator never does -----------------------

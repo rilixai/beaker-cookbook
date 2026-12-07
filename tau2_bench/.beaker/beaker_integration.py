@@ -30,9 +30,11 @@ from beaker import (
 
 from tau2_bench import benchmark, scoring
 from tau2_bench.agent import Agent, load_instructions
-from tau2_bench.audit_evidence import AUDIT_CASES, stage_audit_evidence
-from tau2_bench.data import Row, TaskRef
+from tau2_bench.data import Row, TaskRef, data_dir
 from tau2_bench.llm import ChatModel
+
+
+AUDIT_CASES = {("airline", "39"), ("retail", "52")}
 
 
 class Setup(RunSetup[Row]):
@@ -40,10 +42,13 @@ class Setup(RunSetup[Row]):
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
         ref = row.input
-        task = benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
+        benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
         files: tuple[CaseFile, ...] = ()
         if (ref.domain, ref.task_id) in AUDIT_CASES:
-            files = stage_audit_evidence(ref, task, runtime.case_files_dir(row.id))
+            policy = runtime.case_files_dir(row.id) / "policy.md"
+            policy.parent.mkdir(parents=True, exist_ok=True)
+            policy.write_bytes((data_dir() / "tau2/domains" / ref.domain / "policy.md").read_bytes())
+            files = (CaseFile(policy.name, policy),)
         yield Case(id=row.id, input=ref.model_dump(), expected={}, files=files)
 
 
