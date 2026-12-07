@@ -30,7 +30,7 @@ BASELINE = "baseline"
 VERSION_ENV = {"baseline": "WB_BASELINE_VERSION_ID", "candidate": "WB_CANDIDATE_VERSION_ID"}
 
 
-def request(path, body=None):
+def request(path, body=None, *, expected_size=None):
     headers = {
         "Authorization": "Bearer " + os.environ["WORKBENCHES_API_KEY"],
         "User-Agent": "Beaker-FrameTimes/1.0",
@@ -44,7 +44,12 @@ def request(path, body=None):
     for attempt in range(3):
         try:
             with urlopen(req, timeout=30) as response:
-                return response.read()
+                if expected_size is None:
+                    return response.read()
+                content = response.read(expected_size + 1)
+                if len(content) != expected_size:
+                    raise RuntimeError("Returned file size differs from the outcome listing")
+                return content
         except HTTPError as exc:
             if exc.code not in (429, 502, 503, 504) or attempt == 2:
                 raise
@@ -141,23 +146,31 @@ def pinned_policy(case_id: str, expected: dict) -> dict:
     return policy
 
 
-def workbench_integration(*, outcome_files: dict[str, tuple[str, ...]]) -> Integration:
-    """Bind each case to its returned paths. All scoring policy is in the imported eval suite."""
+async def fetch_outbox(run_id: str) -> dict[str, bytes]:
+    if not re.fullmatch(r"wb_[A-Za-z0-9]+", run_id):
+        raise ValueError("Invalid Workbenches run ID")
+    path = f"runs/{run_id}/outcome/files"
+    listing = await api(path)
+    if listing.get("warnings"):
+        raise RuntimeError("Incomplete Workbenches file listing")
+    sizes: dict[str, int] = {}
+    for item in listing["files"]:
+        name, size = relative_name(item["path"]), item["size"]
+        if name in sizes or type(size) is not int or size < 0:
+            raise ValueError("Invalid Workbenches outcome listing")
+        sizes[name] = size
+    if sum(sizes.values()) > 512 * 1024 * 1024:
+        raise ValueError("Returned files exceed the 512 MiB grading limit")
+    artifacts = {}
+    for name, size in sizes.items():
+        url = f"{path}/{quote(name, safe='/')}"
+        artifacts[name] = await asyncio.to_thread(request, url, expected_size=size)
+    return artifacts
 
+
+def workbench_integration() -> Integration:
     async def score_case(*, case, result, case_files_dir):
-        run_id = result.context["wb_run_id"]
-        if not re.fullmatch(r"wb_[A-Za-z0-9]+", run_id):
-            raise ValueError("Invalid Workbenches run ID")
-        path = f"runs/{run_id}/outcome/files"
-        listing = await api(path)
-        if listing.get("warnings"):
-            raise RuntimeError("Incomplete Workbenches file listing")
-        available = {item["path"] for item in listing["files"]}
-        artifacts = {}
-        for name in outcome_files[case.id]:
-            if name in available:
-                encoded = quote(relative_name(name), safe="/")
-                artifacts[name] = await asyncio.to_thread(request, f"{path}/{encoded}")
+        artifacts = await fetch_outbox(result.context["wb_run_id"])
         policy = pinned_policy(case.id, case.expected)
         return await asyncio.to_thread(run_check, policy, artifacts)
 

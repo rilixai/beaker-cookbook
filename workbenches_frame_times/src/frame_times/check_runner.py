@@ -88,7 +88,8 @@ def run_check(policy: dict, artifacts: dict[str, bytes]) -> CaseScore:
         for name, data in artifacts.items():
             file = workspace / relative_name(name)
             file.parent.mkdir(exist_ok=True, parents=True)
-            file.write_bytes(data)
+            with file.open("xb") as target:
+                target.write(data)
         script = tools / "check.mjs"
         script.write_text(policy["check"])
         for name, content in policy["support"].items():
