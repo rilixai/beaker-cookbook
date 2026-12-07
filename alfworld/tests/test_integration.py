@@ -72,6 +72,7 @@ async def case(integration: ModuleType, tmp_path: Path) -> Case:
     async with setup.prepare_run(runtime=None):
         cases = [c async for c in setup.load_cases(fake_api.row(), runtime=setup_runtime)]
     assert len(cases) == 1
+    assert not list(case_dir.iterdir())
     return cases[0]
 
 
@@ -83,10 +84,7 @@ async def test_run_case_traces_each_decision_call_and_scores_a_win(
     integration: ModuleType, case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert set(case.input) == {"id", "split", "game"} and case.expected == {"task_type": "pick_and_place_simple"}
-    (file,) = case.files
-    assert file.name == "game.tw-pddl"
-    assert file.path.parent.name == "case-files"
-    assert file.path.read_bytes() == fake_api.game_path().read_bytes()
+    assert not case.files
     received: list[dict[str, Any]] = []
     monkeypatch.setattr(
         decide, "AsyncTypeSafeClient", lambda **kw: fake_api.client(received, choose=choose_walkthrough())

@@ -7,7 +7,6 @@ import sqlite3
 from ast import ClassDef, FunctionDef, get_source_segment, parse
 from contextlib import ExitStack, closing
 from pathlib import Path
-from shutil import copyfile
 from typing import Any
 
 from audit_visibility import PROJECTORS, account_id, phone_venmo_links
@@ -51,16 +50,10 @@ def stage_task_evidence(
     directory = case_dir / prefix
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "starting-state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    copyfile(ground / "evaluation.py", directory / "evaluation.py")
-    copyfile(ground / "test_data.json", directory / "test_data.json")
-    names = ["starting-state.json", "evaluation.py", "test_data.json"]
-    for name, source in (
-        ("file-task-setup.py", file_setup_source(ground, state)),
-        ("app-actions.py", action_source(apps, required_apis)),
-    ):
-        if source:
-            (directory / name).write_text(source, encoding="utf-8")
-            names.append(name)
+    names = ["starting-state.json"]
+    if source := action_source(apps, required_apis):
+        (directory / "app-actions.py").write_text(source, encoding="utf-8")
+        names.append("app-actions.py")
     files = tuple(CaseFile((Path(prefix) / name).as_posix(), directory / name) for name in names)
     # Keep expected values in metadata, outside the files passed to the rollout.
     return files, grader_metadata(ground, required_apis)
@@ -144,19 +137,3 @@ def grader_metadata(ground: Path, required_apis: set[str]) -> dict[str, Any]:
         private = json.loads((ground / "private_data.json").read_text())
         metadata["grader_inputs"] = {key: private[key] for key in sorted(fields & private.keys())}
     return metadata
-
-
-def file_setup_source(ground: Path, state: dict[str, Any]) -> str:
-    files = state["data"].get("file_system", {}).get("files", {}).get("rows", [])
-    generator = ground / "generator.py"
-    if not any(file["content_is_binary_placeholder"] for file in files) or not generator.is_file():
-        return ""
-    source = generator.read_text(encoding="utf-8")
-    return "\n\n".join(
-        segment
-        for cls in parse(source).body
-        if isinstance(cls, ClassDef)
-        for method in cls.body
-        if isinstance(method, FunctionDef) and method.name == "_setup"
-        if (segment := get_source_segment(source, method))
-    )
