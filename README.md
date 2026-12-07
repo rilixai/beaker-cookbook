@@ -32,6 +32,7 @@ research, knowledge work, app control, and enterprise automation.
 | Recipe | What it is |
 |---|---|
 | [`appworld/`](appworld/) | AppWorld: an agent that drives simulated apps by writing code. Built on the OpenAI Agents SDK, scored with TGC/SGC. |
+| [`toolathlon/`](toolathlon/) | Toolathlon's original OpenAI Agents SDK baseline on all 108 tasks through its Linux containerized runner, plus a native quickstart. Standalone recipe with official MCP tools and evaluators. |
 | [`harvey_lab/`](harvey_lab/) | A junior-lawyer agent on Harvey's Legal Agent Benchmark: reads a case folder, writes the deliverables, gets graded criterion by criterion by an LLM judge. |
 | [`automationbench/`](automationbench/) | AutomationBench-PI: 800 published tasks with 25 exclusions and a tool-calling agent that can read a `skills/` folder — edit the skills, rerun, watch the score move. |
 | [`tau2_bench/`](tau2_bench/) | τ²-bench airline and retail: a customer-service agent in full conversations with a fixed LLM user simulator. Optimize the agent's instructions and loop; scored by τ²-bench's own evaluator. |
