@@ -34,22 +34,18 @@ from tau2_bench.data import Row, TaskRef, data_dir
 from tau2_bench.llm import ChatModel
 
 
-AUDIT_CASES = {("airline", "39"), ("retail", "52")}
-
-
 class Setup(RunSetup[Row]):
     row_model = Row
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
         ref = row.input
         benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
-        files: tuple[CaseFile, ...] = ()
-        if (ref.domain, ref.task_id) in AUDIT_CASES:
-            policy = runtime.case_files_dir(row.id) / "policy.md"
-            policy.parent.mkdir(parents=True, exist_ok=True)
-            policy.write_bytes((data_dir() / "tau2/domains" / ref.domain / "policy.md").read_bytes())
-            files = (CaseFile(policy.name, policy),)
-        yield Case(id=row.id, input=ref.model_dump(), expected={}, files=files)
+        # The agent already receives the support policy. Task criteria and
+        # simulator state stay with the evaluator and tools.
+        policy = runtime.case_files_dir(row.id) / "policy.md"
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_bytes((data_dir() / "tau2/domains" / ref.domain / "policy.md").read_bytes())
+        yield Case(id=row.id, input=ref.model_dump(), expected={}, files=(CaseFile(policy.name, policy),))
 
 
 def chat_model(runtime: RolloutRuntime[Any]) -> ChatModel:

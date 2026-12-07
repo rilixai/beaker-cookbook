@@ -111,25 +111,25 @@ def test_corrupt_download_fails_closed(tmp_path: Path, monkeypatch: pytest.Monke
     assert not any(tmp_path.rglob("*.json"))
 
 
-async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType) -> None:
+async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType, tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         data.Row.model_validate({"id": "x", "input": {"domain": "telecom", "task_id": "0"}})
     with pytest.raises(ValidationError):
         data.Row.model_validate({"id": "x", "input": {"domain": "airline", "task_id": "0"}, "expected": {"a": 1}})
     setup = integration.Setup()
-    cases = [case async for case in setup.load_cases(data.row_for("airline", "0"), runtime=None)]
+    runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
+    cases = [case async for case in setup.load_cases(data.row_for("airline", "0"), runtime=runtime)]
     assert cases[0].input == {"domain": "airline", "task_id": "0"}
-    assert not cases[0].files
     with pytest.raises(KeyError, match="unknown tau2 airline"):
-        async for _ in setup.load_cases(data.row_for("airline", "9999"), runtime=None):
+        async for _ in setup.load_cases(data.row_for("airline", "9999"), runtime=runtime):
             pass
 
 
-@pytest.mark.parametrize(("domain", "task_id"), [("airline", "39"), ("retail", "52")])
-async def test_reviewed_cases_attach_only_the_support_policy(
-    integration: ModuleType, tmp_path: Path, domain: data.Domain, task_id: str
+@pytest.mark.parametrize("domain", ["airline", "retail"])
+async def test_cases_attach_only_the_support_policy(
+    integration: ModuleType, tmp_path: Path, domain: data.Domain
 ) -> None:
-    row = data.row_for(domain, task_id)
+    row = data.row_for(domain, "0")
     case_dir = tmp_path / row.id
     runtime = SimpleNamespace(case_files_dir=lambda _case_id: case_dir)
     (case,) = [case async for case in integration.Setup().load_cases(row, runtime=runtime)]
