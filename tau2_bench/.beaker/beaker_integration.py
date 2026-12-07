@@ -15,6 +15,7 @@ from typing import Any
 import openai
 from beaker import (
     Case,
+    CaseFile,
     CaseResult,
     CaseScore,
     Integration,
@@ -30,8 +31,7 @@ from typesafe_sdk import TypeSafeAPIConnectionError, TypeSafeInternalServerError
 
 from tau2_bench import benchmark, scoring
 from tau2_bench.agent import Agent, load_instructions
-from tau2_bench.audit_evidence import stage_audit_evidence
-from tau2_bench.data import Row, TaskRef
+from tau2_bench.data import Row, TaskRef, data_dir
 from tau2_bench.llm import ChatModel
 
 
@@ -40,9 +40,13 @@ class Setup(RunSetup[Row]):
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
         ref = row.input
-        task = benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
-        files = stage_audit_evidence(ref, task, runtime.case_files_dir(row.id))
-        yield Case(id=row.id, input=ref.model_dump(), expected={}, files=files)
+        benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
+        # The agent already receives the support policy. Task criteria and
+        # simulator state stay with the evaluator and tools.
+        policy = runtime.case_files_dir(row.id) / "policy.md"
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_bytes((data_dir() / "tau2/domains" / ref.domain / "policy.md").read_bytes())
+        yield Case(id=row.id, input=ref.model_dump(), expected={}, files=(CaseFile(policy.name, policy),))
 
 
 def chat_model(runtime: RolloutRuntime[Any]) -> ChatModel:

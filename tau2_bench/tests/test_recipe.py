@@ -126,43 +126,20 @@ async def test_rows_validate_and_unknown_tasks_fail(integration: ModuleType, tmp
             pass
 
 
-@pytest.mark.parametrize(
-    ("domain", "task_id", "user_id", "records", "component"),
-    [
-        ("airline", "9", "aarav_ahmed_6699", "reservations", "evaluator_communicate.py"),
-        ("retail", "52", "sofia_li_9219", "orders", "evaluator_nl_assertions.py"),
-    ],
-)
-async def test_reviewed_cases_attach_pinned_evidence(
-    integration: ModuleType,
-    tmp_path: Path,
-    domain: data.Domain,
-    task_id: str,
-    user_id: str,
-    records: str,
-    component: str,
+@pytest.mark.parametrize(("domain", "task_id"), [("airline", "39"), ("retail", "52")])
+async def test_reviewed_cases_attach_only_the_support_policy(
+    integration: ModuleType, tmp_path: Path, domain: data.Domain, task_id: str
 ) -> None:
     row = data.row_for(domain, task_id)
-    runtime = SimpleNamespace(case_files_dir=lambda case_id: tmp_path / case_id)
+    case_dir = tmp_path / row.id
+    runtime = SimpleNamespace(case_files_dir=lambda _case_id: case_dir)
     (case,) = [case async for case in integration.Setup().load_cases(row, runtime=runtime)]
-    files = {file.name: file.path for file in case.files}
-    assert all(path.is_relative_to(tmp_path / row.id) for path in files.values())
-    assert json.loads(files["task.json"].read_bytes()) == benchmark.task(domain, task_id).model_dump(mode="json")
-    assert files["policy.md"].read_bytes() == (data.data_dir() / "tau2/domains" / domain / "policy.md").read_bytes()
-    source = json.loads((data.data_dir() / "tau2/domains" / domain / "db.json").read_bytes())
-    state = json.loads(files["starting-state.json"].read_bytes())
-    assert state["users"] == {user_id: source["users"][user_id]}
-    assert set(state[records]) == set(source["users"][user_id][records])
-    if domain == "airline":
-        # An empty search result is evidence when the task asks about that route.
-        assert {"origin": "MCO", "destination": "SEA", "date": "2024-05-13"} in state["flight_queries"]
-        assert not any(
-            (flight["origin"], flight["destination"]) == ("MCO", "SEA") and "2024-05-13" in flight["dates"]
-            for flight in state["flights"].values()
-        )
-    else:
-        assert state["products"]
-    assert all(files[f"grader/{name}"].stat().st_size for name in ("evaluator.py", "database_scoring.py", component))
+
+    (policy,) = case.files
+    assert policy.name == "policy.md"
+    assert policy.path == case_dir / "policy.md"
+    assert policy.path.read_bytes() == (data.data_dir() / "tau2/domains" / domain / "policy.md").read_bytes()
+    assert list(case_dir.iterdir()) == [policy.path]
 
 
 # --- run_case: the agent follows runtime.model, the simulator never does -----------------------
