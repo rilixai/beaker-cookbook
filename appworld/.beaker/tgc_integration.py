@@ -3,7 +3,6 @@
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from appworld_setup import prepare_appworld
 from appworld_state import stage_task_evidence
@@ -26,10 +25,7 @@ class Setup(RunSetup[Row]):
 
     @asynccontextmanager
     async def prepare_run(self, *, runtime):
-        import appworld
-
         self.data = prepare_appworld() / "data"
-        self.apps = Path(appworld.__file__).parent / "apps"
         self.allowed_tasks = {
             task_id
             for split in ("train", "dev")
@@ -46,7 +42,7 @@ class Setup(RunSetup[Row]):
         requirements = json.loads((ground / "test_data.json").read_text())
         if row.input.instruction != specs["instruction"] or row.expected != requirements:
             raise ValueError(f"Task {row.id} does not match the official instructions and requirements")
-        files, metadata = stage_task_evidence(self.data, self.apps, task_dir, specs, runtime.case_files_dir(row.id))
+        files, metadata = stage_task_evidence(self.data, task_dir, specs, runtime.case_files_dir(row.id))
         yield Case(
             id=row.id,
             input=row.input.model_dump(),

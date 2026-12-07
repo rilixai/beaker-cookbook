@@ -14,13 +14,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
-from shutil import copyfile
 from typing import Any
 from urllib.parse import urlparse
 
 from beaker import (
     Case,
-    CaseFile,
     CaseResult,
     CaseScore,
     Check,
@@ -74,13 +72,11 @@ class Setup(RunSetup[Row]):
         game = self.root / row.input.game
         if not game.is_file():
             raise ValueError(f"Game file missing for {row.id}")
-        staged = runtime.case_files_dir(row.id) / game.name
-        copyfile(game, staged)
+        # The runner opens the pinned game separately. It contains a walkthrough.
         yield Case(
             id=row.id,
             input={"id": row.id, **row.input.model_dump(mode="json")},
             expected=row.expected.model_dump(mode="json"),
-            files=(CaseFile(game.name, staged),),
         )
 
 
