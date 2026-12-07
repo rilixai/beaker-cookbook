@@ -1,6 +1,7 @@
 """Prototype Workbenches importer for the cookbook's artifact-only JavaScript checks."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -19,7 +20,12 @@ def support_files(directory: Path) -> dict[str, str]:
     }
 
 
-def read_case(case: Path, shared: dict[str, str]) -> dict:
+def check_digest(policy: dict) -> str:
+    content = json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(content).hexdigest()
+
+
+def read_case(case: Path, shared: dict[str, str]) -> tuple[dict, dict]:
     if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", case.name) or not case.is_dir():
         raise ValueError(f"Invalid case directory: {case}")
     allowed = {"case.yml", "prompt.md", "check", "reference", "check-files"}
@@ -44,11 +50,12 @@ def read_case(case: Path, shared: dict[str, str]) -> dict:
     prompt = (case / "prompt.md").read_text().strip()
     if not prompt:
         raise ValueError(f"{case}: empty prompt")
+    policy = {"check": script, "support": shared | local, "timeout_minutes": minutes}
     return {
         "id": case.name,
         "input": {"task": prompt, "max_minutes": minutes},
-        "expected": {"check": script, "support": shared | local, "timeout_minutes": minutes},
-    }
+        "expected": {"check_sha256": check_digest(policy)},
+    }, policy
 
 
 def convert(source: Path, dest: Path) -> dict[str, int]:
@@ -74,7 +81,7 @@ def convert(source: Path, dest: Path) -> dict[str, int]:
     for wb_split, split in [("train", "train"), ("holdout", "test")]:
         directory = source / wb_split
         cases = (
-            [read_case(p, shared) for p in sorted(directory.iterdir())]
+            [read_case(p, shared)[0] for p in sorted(directory.iterdir())]
             if directory.exists()
             else []
         )

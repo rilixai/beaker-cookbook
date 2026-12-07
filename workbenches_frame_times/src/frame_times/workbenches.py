@@ -6,6 +6,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -23,6 +24,7 @@ from beaker import (
 from pydantic import BaseModel
 
 from frame_times.check_runner import relative_name, run_check
+from frame_times.import_evals import read_case, support_files
 
 BASELINE = "baseline"
 VERSION_ENV = {"baseline": "WB_BASELINE_VERSION_ID", "candidate": "WB_CANDIDATE_VERSION_ID"}
@@ -123,6 +125,22 @@ async def run_case(*, case_input, runtime):
                 await asyncio.sleep(4)
 
 
+def pinned_policy(case_id: str, expected: dict) -> dict:
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", case_id):
+        raise ValueError("Invalid case ID")
+    source = Path(__file__).resolve()
+    suite = source.parent / "_evals"  # Built wheel
+    if not suite.is_dir():
+        suite = source.parents[2] / "evals"  # Editable checkout
+    paths = [p for split in ("train", "holdout") if (p := suite / split / case_id).is_dir()]
+    if len(paths) != 1:
+        raise ValueError(f"Expected a single packaged check for {case_id}")
+    row, policy = read_case(paths[0], support_files(suite / "check-files"))
+    if row["expected"] != expected:
+        raise ValueError(f"Packaged check differs from the dataset pin for {case_id}")
+    return policy
+
+
 def workbench_integration(*, outcome_files: dict[str, tuple[str, ...]]) -> Integration:
     """Bind each case to its returned paths. All scoring policy is in the imported eval suite."""
 
@@ -140,7 +158,8 @@ def workbench_integration(*, outcome_files: dict[str, tuple[str, ...]]) -> Integ
             if name in available:
                 encoded = quote(relative_name(name), safe="/")
                 artifacts[name] = await asyncio.to_thread(request, f"{path}/{encoded}")
-        return await asyncio.to_thread(run_check, case.expected, artifacts)
+        policy = pinned_policy(case.id, case.expected)
+        return await asyncio.to_thread(run_check, policy, artifacts)
 
     return Integration(
         targets=documents(groups=("workbench",)),

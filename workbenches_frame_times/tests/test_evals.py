@@ -5,6 +5,7 @@ import pytest
 
 from frame_times.check_runner import run_check
 from frame_times.import_evals import convert
+from frame_times.workbenches import pinned_policy
 
 SUITE = Path(__file__).resolve().parents[1] / "evals"
 
@@ -13,7 +14,10 @@ def test_import_and_grade_returned_bytes(tmp_path):
     assert convert(SUITE, tmp_path) == {"train": 1, "test": 0}
     row = json.loads((tmp_path / "train.jsonl").read_text())
     assert set(row["input"]) == {"task", "max_minutes"}
-    policy = row["expected"]
+    assert set(row["expected"]) == {"check_sha256"}
+    with pytest.raises(ValueError, match="differs"):
+        pinned_policy(row["id"], {"check_sha256": "wrong"})
+    policy = pinned_policy(row["id"], row["expected"])
     root = SUITE / "train" / row["id"]
     assert policy["check"] == (root / "check").read_text()
     name = "frame-times.json"
