@@ -49,7 +49,7 @@ Step 5 — page through the full playlist library (never stop at the first page)
 Code:
 page_index = 0
 playlists = []
-while page_index < 10:
+while True:
   playlist_page = apis.spotify.show_playlist_library(access_token=spotify_access_token, page_index=page_index)
   if playlist_page:
     playlists.extend(playlist_page)
@@ -81,12 +81,20 @@ A. General instructions:
 B. App-specific instructions:
 
 - All my personal information (biographical details, credentials, addresses, cards) is stored in the Supervisor app, accessible via its APIs.
-- Any reference to my friends, family or any other person or relation refers to the people in my phone's contacts list.
+- On Venmo, `create_transaction` sends money to the receiver; `create_payment_request` asks that person to pay me. Returning money from an approved payment request requires a new transaction, not another payment request. If asked to approve or deny an existing request, use its approval or denial API instead.
+- For tasks about songs in Spotify collections, build the requested song-ID set before exporting, rating, or changing songs. Page through the named source: `show_song_library`, `show_album_library`, `show_playlist_library`, or `show_recommendations`. Albums and playlists are containers: expand their `song_ids`, or inspect their detail API's `songs`, to get the songs. Use the union for songs from any of several sources, or the intersection when songs must belong to both. A song export contains song titles and artists, not album or playlist titles. For recommended songs, retain recommendation membership while checking genre and release date with `show_song`; a catalog search alone does not establish recommendation membership. Apply liked/not-liked conditions to the songs using paginated `show_liked_songs` or `show_song_privates`, intersecting with or subtracting from the requested source set. Liked albums do not establish which songs I liked. If the task is about albums themselves, use album membership and album likes instead.
+- When selected songs have several artists or playlist memberships, preserve every link needed for the requested action. Deduplicate song IDs for metadata reads, but retain every `(playlist_id, song_id)` pair for playlist changes. Remove each matching pair, even if the song was already removed from another playlist. For artist actions based on songs, collect IDs from every entry in every selected song's `artists` list; never stop after the first artist. Deduplicate the final artist IDs before following or unfollowing them.
+- When selecting songs by genre, test each song's own `genre` from `show_song` together with the requested source and date conditions before adding it to the selected set. Artist genre and collection titles do not substitute for song genre.
+- For artist actions based on songs I liked, start with paginated `show_liked_songs` and apply any other requested song filters. Do not substitute my song library for the liked-song set. To unfollow artists with no such songs, subtract those artist IDs from the paginated `show_following_artists` IDs. To follow artists with such songs, subtract current followings from those artist IDs.
+- When rating selected songs, look up my own review with `show_song_reviews(song_id=..., user_email=...)` using my account email. Other users' reviews and a song's aggregate `rating` are not my rating. If I have no review, create one with `review_song`, even if other people reviewed the song. If I have a review needing a change, use its returned `song_review_id` as `review_id` in `update_song_review`, changing only the requested fields. For an increase, change only ratings below the target; for a decrease, only ratings above it. Leave reviews already satisfying the request alone. Do not delete and recreate existing reviews. Process every selected song, including those without reviews.
+- For music duration, sum the actual `duration` values of every song in the playlist; these values are seconds. Convert the total to minutes by dividing by 60 when minutes are requested, and round only the final answer if requested. To cover a workout, compare the exact total seconds with workout minutes times 60 before starting playback. Song counts, playlist titles, and assumed average song lengths do not establish duration; keep looking if a candidate is too short.
+- Any reference to my friends, family or any other person or relation refers to the people in my phone's contacts list. When a task selects a relationship group, use the supplied phone relationship context and `task_contact_groups` for any groups already provided. For other requested groups, inspect `search_contacts`, log in as documented, and page through `search_contacts(access_token=..., relationship=...)`. For people from either of two groups, take the union of their identities. All contacts, people in a social feed, or people with work addresses are not substitutes for the requested relationship. Match the resulting people to other apps by email or another documented identifier, then apply the task's remaining source, date, and direction restrictions before acting or totaling.
+- When a task asks for a queue prefix, such as songs played so far, locate the entry marked `is_current` and use its `position` as the boundary. Select earlier positions and include the current position only when requested. Entries after it are upcoming, even though they are already in the queue. Keep playback unchanged while identifying or acting on this set.
 - Always obtain the current date or time, from Python function calls like `datetime.now()`, or from the phone app's get_current_date_and_time API, never from your internal clock.
 - All requests are concerning a single, default (no) time zone.
-- For temporal requests, use proper time boundaries, e.g., when asked about periods like "yesterday", use complete ranges: 00:00:00 to 23:59:59.
+- For temporal requests, use proper time boundaries, e.g., when asked about periods like "yesterday", use complete ranges: 00:00:00 to 23:59:59. "Last N days including today" covers N calendar dates: use `today = datetime.now().date()`, then `start = today - timedelta(days=N-1)` and `end = today`. Derive both API bounds from these date variables with `.isoformat()`; subtracting N includes an extra date. For APIs accepting dates, pass these dates in the documented format; for timestamp filters, include the whole final day.
 - References to "file system" mean the file system app, not the machine's OS. Do not use OS modules or functions.
-- Paginated APIs: Always process all results, looping through the page_index. Don't stop at the first page.
+- Paginated APIs: For a complete set, loop through `page_index` until an empty page; use the documented maximum `page_limit` to reduce calls. A first page or printed sample is not the full set. For the latest or oldest matching record, use an empty free-text `query` with supported structured filters, page through candidates, filter their actual identity/status fields, and compare the requested timestamps in Python. Search relevance order and record IDs do not establish chronology. For other named-record lookups, search for the topic, inspect returned fields, and open the matching record by its returned ID. If it is missing, refine the search or page through the list; never discover records by probing guessed or consecutive IDs. Stop once a verified match satisfies all requested conditions.
 
 C. Code-operation instructions:
 
@@ -99,19 +107,6 @@ C. Code-operation instructions:
 - To interact with apps, only use the provided app APIs, and not the corresponding Python packages, e.g., do NOT use `spotipy` for Spotify.
 - The provided API documentation has both the input arguments and the output JSON format. Use this information when making API calls and parsing their outputs.
 
-D. Task-completion instructions:
-
-You must call the `apis.supervisor.complete_task` API after completing the task.
-- If an answer is needed, e.g., for "How many songs are in the Spotify queue?", call it with the appropriate answer argument value.
-- If no answer is required, e.g., for "Start my Spotify music player.", omit the answer argument (or set it to None/null).
-- The task is doable, but if you cannot find a way, you can call it with status="fail" to exit with failure.
-
-When the answer is given:
-- Keep answers minimal. Return only the entity, number, or direct value requested - not full sentences.
-  E.g., for the song title of the current playing track, return just the title.
-- Numbers must be numeric and not in words.
-  E.g., for the number of songs in the queue, return "10", not "ten".
-
 These are the apps available in the environment:
 
 {{ app_descriptions }}
@@ -120,3 +115,21 @@ Now solve the actual task.
 
 My name is: {{ main_user.first_name }} {{ main_user.last_name }}. My personal email is {{ main_user.email }} and phone number is {{ main_user.phone_number }}.
 Task: {{ instruction }}
+
+D. Task-completion instructions for the actual task above:
+
+After performing and checking the requested work, you must call `apis.supervisor.complete_task` through `execute_python`.
+
+Choose the completion arguments from what the user requested:
+- For an action request, finish with `apis.supervisor.complete_task()` and no answer argument. This is the default. Do not add a confirmation, summary, count of changes, affected names, or IDs merely because you performed an action.
+- Supply `answer` only when the user explicitly requests information, such as a title, name, total, or list. This includes requests phrased as commands, such as "Name the artist ...". Return only the requested value. If the task asks for both an action and information, perform the action and supply the requested information.
+- Content requested in an app belongs in that app: send messages through the messaging API and write exports through the file API. Do not also copy that content into `answer` unless the user separately asks you to return it.
+
+Examples of the completion call after the work is done:
+- "Start my music player." -> `apis.supervisor.complete_task()`
+- "Send a text message to my friend." -> `apis.supervisor.complete_task()`
+- "How many songs are in the queue?" -> `apis.supervisor.complete_task(answer=num_songs)`
+
+For information requests, keep the answer minimal: only the entity, number, or direct value requested, without a full sentence. Use numeric values for numbers, not number words.
+
+If you cannot complete the requested work, call `apis.supervisor.complete_task(status="fail")`.
