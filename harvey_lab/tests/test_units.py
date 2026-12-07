@@ -998,6 +998,23 @@ def test_forward_collects_response_md_when_task_names_no_deliverable(tmp_path: P
     assert output.missing_deliverables == []
 
 
+def test_forward_collects_only_submitted_files_without_deliverable_metadata(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    _write_task(root, "contracts/t1", criteria=[], deliverables={})
+    client = _CapturingClient(
+        [
+            ("code_exec", {"cmd": "printf 'the answer' > memo.md && printf 'unsubmitted' > scratch.md"}),
+            ("finish", {"summary": "done", "paths": ["memo.md"]}),
+        ]
+    )
+
+    output = _run_with_client(root, client)
+
+    assert output.deliverables == {"memo.md": "the answer"}
+    assert output.raw_deliverables == {"memo.md": b"the answer"}
+    assert output.missing_deliverables == []
+
+
 def test_finish_rejects_relative_paths_and_stat_errors() -> None:
     class _BrokenEnv:
         async def file_exists(self, _path: str) -> bool:
