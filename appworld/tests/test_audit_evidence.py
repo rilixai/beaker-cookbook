@@ -64,7 +64,8 @@ def test_case_files_keep_ground_truth_out_of_rollouts(tmp_path: Path, monkeypatc
     ground = tmp_path / "task" / "ground_truth"
     ground.mkdir(parents=True)
     (ground / "required_apps.json").write_text("[]")
-    (ground / "required_apis.json").write_text("[]")
+    (ground / "required_apis.json").write_text('["venmo.create_transaction"]')
+    (ground / "private_data.json").write_text('{"grocery_cost": 27}')
     (ground / "answer.json").write_text(json.dumps("scorer-only answer"))
     (ground / "evaluation.py").write_text("# scorer-only evaluator")
     (ground / "test_data.json").write_text('["hidden check"]')
@@ -74,11 +75,11 @@ def test_case_files_keep_ground_truth_out_of_rollouts(tmp_path: Path, monkeypatc
     case_dir = tmp_path / "case-files"
 
     files, metadata = appworld_state.stage_task_evidence(
-        tmp_path, tmp_path, ground.parent, {"datetime": "2024-01-01"}, case_dir, prefix="scenario_1"
+        tmp_path, ground.parent, {"datetime": "2024-01-01"}, case_dir, prefix="scenario_1"
     )
 
     (attachment,) = files
     assert attachment.name == "scenario_1/starting-state.json"
     assert list((case_dir / "scenario_1").iterdir()) == [attachment.path]
     assert json.loads(attachment.path.read_text()) == state
-    assert metadata == {"official_answer": "scorer-only answer"}
+    assert metadata == {"official_answer": "scorer-only answer", "grader_inputs": {"grocery_cost": 27}}

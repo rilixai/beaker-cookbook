@@ -49,10 +49,7 @@ class Setup(RunSetup[Row]):
 
     @asynccontextmanager
     async def prepare_run(self, *, runtime):
-        import appworld
-
         self.data = prepare_appworld() / "data"
-        self.apps = Path(appworld.__file__).parent / "apps"
         yield {"repository": RepositoryRunSetupResult()}
 
     async def load_cases(self, row: Row, *, runtime) -> AsyncIterator[Case]:
@@ -75,9 +72,7 @@ class Setup(RunSetup[Row]):
             requirements = json.loads((task_dir / "ground_truth/test_data.json").read_text())
             if row.expected.get(task.task_id) != requirements:
                 raise ValueError(f"Ground-truth requirements mismatch for {task.task_id}")
-            task_files, task_metadata = stage_task_evidence(
-                self.data, self.apps, task_dir, specs, directory, prefix=task.task_id
-            )
+            task_files, task_metadata = stage_task_evidence(self.data, task_dir, specs, directory, prefix=task.task_id)
             files.extend(task_files)
             metadata[task.task_id] = task_metadata
         yield Case(

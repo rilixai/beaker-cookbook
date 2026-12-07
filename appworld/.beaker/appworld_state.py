@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from ast import ClassDef, FunctionDef, get_source_segment, parse
 from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Any
@@ -13,16 +12,6 @@ from audit_visibility import PROJECTORS, account_id, phone_venmo_links
 from beaker import CaseFile
 
 
-# Select source by the task's declared APIs. Only include the named endpoints
-# and model hooks that explain their database writes.
-ACTION_SOURCE = {
-    "spotify.review_song": ("SongReview",),
-    "spotify.update_song_review": ("SongReview",),
-    "venmo.show_social_feed": (),
-    "venmo.like_transaction": ("TransactionLike",),
-    "venmo.create_transaction": (),
-    "phone.send_text_message": (),
-}
 GRADER_FIELDS = {
     "spotify.review_song": {"to_add_review_song_ids", "to_update_review_song_ids"},
     "spotify.update_song_review": {"to_add_review_song_ids", "to_update_review_song_ids"},
@@ -37,7 +26,6 @@ GRADER_FIELDS = {
 
 def stage_task_evidence(
     data: Path,
-    apps: Path,
     task: Path,
     specs: dict[str, Any],
     case_dir: Path,
@@ -49,14 +37,11 @@ def stage_task_evidence(
     state = starting_state(data, task, specs, required_apis)
     directory = case_dir / prefix
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "starting-state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    names = ["starting-state.json"]
-    if source := action_source(apps, required_apis):
-        (directory / "app-actions.py").write_text(source, encoding="utf-8")
-        names.append("app-actions.py")
-    files = tuple(CaseFile((Path(prefix) / name).as_posix(), directory / name) for name in names)
+    path = directory / "starting-state.json"
+    path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    attachment = CaseFile((Path(prefix) / path.name).as_posix(), path)
     # Keep expected values in metadata, outside the files passed to the rollout.
-    return files, grader_metadata(ground, required_apis)
+    return (attachment,), grader_metadata(ground, required_apis)
 
 
 def starting_state(data: Path, task: Path, specs: dict[str, Any], required_apis: set[str]) -> dict[str, Any]:
@@ -104,30 +89,6 @@ def starting_state(data: Path, task: Path, specs: dict[str, Any], required_apis:
         "unsupported_apps": sorted(required_apps - PROJECTORS.keys()),
         "data": state,
     }
-
-
-def action_source(apps: Path, required_apis: set[str]) -> str:
-    excerpts = []
-    hooks: dict[str, set[str]] = {}
-    for api in sorted(required_apis & ACTION_SOURCE.keys()):
-        app, name = api.split(".")
-        source = (apps / app / "apis.py").read_text(encoding="utf-8")
-        for node in parse(source).body:
-            if isinstance(node, FunctionDef) and node.name == name:
-                excerpts.append(f"# apps/{app}/apis.py:{node.lineno}\n{get_source_segment(source, node)}")
-        hooks.setdefault(app, set()).update(ACTION_SOURCE[api])
-    for app, classes in sorted(hooks.items()):
-        if not classes:
-            continue
-        source = (apps / app / "models.py").read_text(encoding="utf-8")
-        for cls in parse(source).body:
-            if isinstance(cls, ClassDef) and cls.name in classes:
-                for node in cls.body:
-                    if isinstance(node, FunctionDef) and node.name == "_post_change":
-                        excerpts.append(
-                            f"# apps/{app}/models.py:{node.lineno} ({cls.name})\n{get_source_segment(source, node)}"
-                        )
-    return "\n\n".join(excerpts)
 
 
 def grader_metadata(ground: Path, required_apis: set[str]) -> dict[str, Any]:

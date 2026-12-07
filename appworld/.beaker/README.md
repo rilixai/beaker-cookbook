@@ -10,9 +10,10 @@ Setup, datasets, and objectives are in the [main README](../README.md#beaker-int
 ### Dataset audit evidence
 
 Use the normal TGC or SGC dataset and integration configuration. Case files
-contain the starting state and relevant AppWorld action source. The evaluator,
-grading requirements, and private task generator stay out of case files. The
-official answer and selected private grading inputs stay in case metadata.
+contain only the starting-state snapshot. The evaluator, grading requirements,
+private task generator, and source excerpts selected by the task's ground-truth
+API list stay out of case files. The official answer and selected private
+grading inputs stay in case metadata.
 
 The loader uses the data from rollout setup and applies the task's database
 changes to in-memory copies. Starting state covers task-user-visible records
