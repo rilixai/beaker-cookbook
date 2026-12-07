@@ -1,0 +1,155 @@
+"""Compare the two published instruction versions using one Beaker document target."""
+
+import asyncio
+import json
+import os
+import re
+import time
+from contextlib import asynccontextmanager
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from beaker import (
+    Case,
+    CaseResult,
+    CaseScore,
+    DocumentRunSetupResult,
+    Integration,
+    RunSetup,
+    TargetDocument,
+    documents,
+)
+from pydantic import BaseModel
+
+from frame_times.grading import grade
+
+BASELINE = "baseline"
+VERSION_ENV = {"baseline": "WB_BASELINE_VERSION_ID", "candidate": "WB_CANDIDATE_VERSION_ID"}
+
+
+def request(path, body=None):
+    headers = {
+        "Authorization": "Bearer " + os.environ["WORKBENCHES_API_KEY"],
+        "User-Agent": "Beaker-FrameTimes/1.0",
+        "Accept": "application/json",
+    }
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = Request("https://api.workbenches.dev/v1/" + path, headers=headers, data=data)
+    for attempt in range(3):
+        try:
+            with urlopen(req, timeout=30) as response:
+                return response.read()
+        except HTTPError as exc:
+            if exc.code not in (429, 502, 503, 504) or attempt == 2:
+                raise
+            time.sleep(2**attempt)
+
+
+async def api(path, body=None):
+    return json.loads(await asyncio.to_thread(request, path, body))
+
+
+class Row(BaseModel):
+    id: str
+    input: str
+    expected: dict
+
+
+class Setup(RunSetup[Row]):
+    row_model = Row
+
+    @asynccontextmanager
+    async def prepare_run(self, *, runtime):
+        selector = TargetDocument(
+            source_id="release",
+            group="workbench",
+            name="version.txt",
+            content=BASELINE + "\n",
+        )
+        yield {"documents": DocumentRunSetupResult(target_documents=(selector,))}
+
+    async def load_cases(self, row, *, runtime):
+        yield Case(id=row.id, input=row.input, expected=row.expected)
+
+
+@asynccontextmanager
+async def open_candidate(*, targets_dir, scratch_dir):
+    release = (targets_dir / "workbench" / "version.txt").read_text().strip()
+    if release not in VERSION_ENV:
+        raise ValueError("version.txt must contain baseline or candidate")
+    yield (release, os.environ[VERSION_ENV[release]])
+
+
+async def run_case(*, case_input, runtime):
+    release, version_id = runtime.candidate
+    with runtime.trace.stage("workbenches.run", inputs={"version": release}) as stage:
+        response = await api(
+            "runs",
+            {
+                "workbench": {"version_id": version_id},
+                "task": case_input,
+                "idempotency_key": str(uuid4()),
+                "max_minutes": 15,
+            },
+        )
+        run = response.get("run", response)
+        run_id = run["id"]
+        if not re.fullmatch(r"wb_[A-Za-z0-9]+", run_id) or run["version_id"] != version_id:
+            raise ValueError("Unexpected Workbenches run or version ID")
+        cursor = 0
+        while True:
+            page = await api(f"runs/{run_id}/events?after={cursor}&limit=100")
+            for event in page["events"]:
+                if event["run_id"] != run_id or event["sequence"] != cursor + 1:
+                    raise ValueError("Unexpected Workbenches event order")
+                cursor = event["sequence"]
+                kind = event["type"]
+                with runtime.trace.stage("wb." + kind, inputs={"sequence": cursor}) as step:
+                    step.output(event["data"])
+                if kind in ("run.completed", "run.failed", "run.cancelled"):
+                    evidence = {
+                        "wb_run_id": run_id,
+                        "version": release,
+                        "version_id": version_id,
+                        "terminal_event": kind,
+                    }
+                    stage.output(evidence)
+                    return CaseResult(output=evidence, output_kind="record", context=evidence)
+            if len(page["events"]) < 100:
+                await asyncio.sleep(4)
+
+
+async def score_case(*, case, result, case_files_dir):
+    run_id = result.context["wb_run_id"]
+    if not re.fullmatch(r"wb_[A-Za-z0-9]+", run_id):
+        raise ValueError("Invalid Workbenches run ID")
+    path = f"runs/{run_id}/outcome/files"
+    listing = await api(path)
+    if listing.get("warnings"):
+        raise RuntimeError("Incomplete Workbenches file listing")
+    report = {}
+    if any(item["path"] == "frame-times.json" for item in listing["files"]):
+        raw = await asyncio.to_thread(request, path + "/frame-times.json")
+        try:
+            parsed = json.loads(raw)
+            report = parsed if isinstance(parsed, dict) else {}
+        except (ValueError, UnicodeError):
+            pass
+    verdict = grade(case.expected, report)
+    return CaseScore(
+        objective=verdict["score"],
+        field_scores={k: float(v) for k, v in verdict["checks"].items()},
+    )
+
+
+integration = Integration(
+    targets=documents(groups=("workbench",)),
+    run_setup=Setup,
+    open_candidate=open_candidate,
+    run_case=run_case,
+    score_case=score_case,
+)
