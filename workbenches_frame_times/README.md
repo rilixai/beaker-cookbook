@@ -1,23 +1,32 @@
-# Compare two Pompeii Workbenches releases with Beaker
+# Grade a Workbenches frame-time report with Beaker
 
-This recipe runs one synthetic frame-time case on two published versions of the same Workbench. The agent receives two series of 20 measurements and writes `frame-times.json` to its outbox. For the example change, append one sentence to the baseline instructions and publish a second version:
+One case asks a hosted Workbench to return `frame-times.json` for two series of 20 measurements. The same executable check grades a reference with Pompeii’s CLI and a real cloud outcome with Beaker.
 
-> After writing the report, reply with its filename and finish the turn.
+| Owner | What they supply |
+| --- | --- |
+| Workbench author | `evals/eval.yml`, `train/frame-times-01/prompt.md`, the case timeout in `case.yml`, and an executable `check`. This case also includes grader input in `check-files/samples.json` and a known-good file in `reference/` for calibration. |
+| Customer connecting Beaker | The existing agent configuration and one binding in `.beaker/beaker_integration.py`: `workbench_integration(outcome_files={"frame-times-01": ("frame-times.json",)})`. Configure the Workbenches org credential and published version IDs on the agent. |
+| Shared helper in this PR | `src/frame_times/import_evals.py` converts the suite to Beaker rows and uploads a pinned dataset revision. `workbenches.py` launches the selected version, records native events and fetches the declared output by run ID. `check_runner.py` executes the uploaded check and converts verdicts to a Beaker score. These modules are cookbook prototypes for SDK code. |
+| Released Beaker platform | Dataset storage, GitHub-backed integrations, candidate execution, trace storage, score aggregation and run reports. The existing CLI launches the run. |
 
-Beaker can edit one document, `workbench/version.txt`, whose value selects `baseline` or `candidate`. The integration resolves the label to a pinned Workbenches version ID, launches a hosted run, and records its native events. `score_case` fetches the file using that run’s ID. Eight checks cover the schema, case ID, and each series’ frame count, over-budget count and nearest-rank p95. The objective is the fraction passed. A partial outcome can earn full credit. The terminal event stays in the trace, so equal grades can still have different completion behavior. A single case measures this workflow only.
+## Run it
 
-## Run the comparison
-
-From this directory, use `uv sync --group dev --locked` and `uv run beaker login`. Link an agent to your fork with `uv run beaker agent setup "Workbenches Frame Times" --repo ORG/REPO`. Configure `WB_BASELINE_VERSION_ID` and `WB_CANDIDATE_VERSION_ID` on the agent. Make the baseline ID available locally for the smoke check too. Set `WORKBENCHES_API_KEY` with `beaker agent env set WORKBENCHES_API_KEY --value-stdin`. The key needs access to launch runs and read outcomes in the Workbenches org. The model connection belongs in Workbenches.
+From this directory, run `uv sync --group dev --locked` and `uv run beaker login`. Link your fork with `uv run beaker agent setup "Workbenches Frame Times" --repo ORG/REPO`. Configure `WB_BASELINE_VERSION_ID`, `WB_CANDIDATE_VERSION_ID` and `WORKBENCHES_API_KEY` in the Beaker agent environment. The key needs to launch cloud runs and read outcomes. Configure the model connection in Workbenches.
 
 ```sh
-case_dir=$(mktemp -d)
-uv run python prepare_case.py "$case_dir"
-uv run beaker dataset upload "$case_dir" --name workbenches-frame-times --split train=1 --split test=0 --json
-uv run beaker run smoke --strict --dataset workbenches-frame-times@REV
-uv run beaker run trigger --ref BRANCH --dataset workbenches-frame-times@REV \
-  --config '{"harnessOptimization":{"maxCandidates":1}}' \
-  --instructions 'Evaluate candidate against baseline by changing only workbench/version.txt from baseline to candidate.'
+uv run python -m frame_times.import_evals evals --name workbenches-frame-times-evals
+uv run beaker run trigger --agent workbenches-frame-times --ref BRANCH \
+  --dataset workbenches-frame-times-evals@REV \
+  --config '{"harnessOptimization":{"singleRolloutMode":true,"maxCandidates":1,"evaluationIdleTimeoutEnabled":false},"caseRetryLimit":0,"maxConcurrency":1}' \
+  --instructions 'Measure the pinned seed once on frame-times. Do not propose an alternative.'
 ```
 
-Replace `BRANCH` and `REV` with the pushed branch and uploaded dataset revision. The test split is empty. Use Beaker’s run report to see which candidates were evaluated and which version it selected. A proposal request does not guarantee the optimizer will evaluate a challenger.
+Use the pushed branch and the returned `dataset_revision` for `BRANCH` and `REV`. This command measures the baseline once. For a comparison, the integration exposes one editable target, `workbench/version.txt`. Its two values select the pinned baseline and candidate versions.
+
+## From prompt to score
+
+1. The importer sends `prompt.md` and the timeout as case input. The executable and its private check files travel in the row’s expected data. The reference stays local. Customers maintain one source of cases and checks.
+2. Beaker calls the helper’s `run_case`. It posts the task to Pompeii’s `POST /v1/runs`, records the returned ID, and reads `GET /v1/runs/{id}/events` until the run ends. The Workbenches agent receives the prompt.
+3. Beaker calls the helper’s `score_case`. It lists `GET /v1/runs/{id}/outcome/files`, then downloads `frame-times.json` from that **same ID**. The check runs with the returned file as its workspace and writes verdicts to `WORKBENCH_EVAL_RESULT`. The eight equally weighted verdicts cover the schema, case ID, and each series’ frame count, over-budget count and p95. Seven passing checks earn 0.875. A missing file earns zero. The terminal event is recorded separately from artifact quality.
+
+This example supports deterministic, single-file Node-compatible checks against returned files. The helper uses Deno with restricted file access. Rubrics, workspace fixtures, arbitrary shell checks and grading the live sandbox need separate support.
