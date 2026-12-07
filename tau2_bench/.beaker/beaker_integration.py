@@ -15,6 +15,7 @@ from typing import Any
 import openai
 from beaker import (
     Case,
+    CaseFile,
     CaseResult,
     CaseScore,
     Integration,
@@ -26,10 +27,11 @@ from beaker import (
     inference_target,
     repository,
 )
+from typesafe_sdk import TypeSafeAPIConnectionError, TypeSafeInternalServerError, TypeSafeRateLimitError
 
 from tau2_bench import benchmark, scoring
 from tau2_bench.agent import Agent, load_instructions
-from tau2_bench.data import Row, TaskRef
+from tau2_bench.data import Row, TaskRef, data_dir
 from tau2_bench.llm import ChatModel
 
 
@@ -37,9 +39,14 @@ class Setup(RunSetup[Row]):
     row_model = Row
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
-        del runtime
-        benchmark.task(row.input.domain, row.input.task_id)  # unknown task IDs fail here
-        yield Case(id=row.id, input=row.input.model_dump(), expected={})
+        ref = row.input
+        benchmark.task(ref.domain, ref.task_id)  # unknown task IDs fail here
+        # The agent already receives the support policy. Task criteria and
+        # simulator state stay with the evaluator and tools.
+        policy = runtime.case_files_dir(row.id) / "policy.md"
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_bytes((data_dir() / "tau2/domains" / ref.domain / "policy.md").read_bytes())
+        yield Case(id=row.id, input=ref.model_dump(), expected={}, files=(CaseFile(policy.name, policy),))
 
 
 def chat_model(runtime: RolloutRuntime[Any]) -> ChatModel:
@@ -75,13 +82,19 @@ async def run_case(*, case_input: JsonValue, runtime: RolloutRuntime[Any]) -> Ca
             message = f"{type(exc).__name__}: {exc}"
             stage.output({"error": message})
             # LiteLLM's simulator errors share the SDK base classes, but use different subclasses for 5xx.
-            if isinstance(exc, openai.APIConnectionError) or (
-                isinstance(exc, openai.APIStatusError) and (exc.status_code == 429 or 500 <= exc.status_code < 600)
-            ):
+            if isinstance(
+                exc,
+                (
+                    openai.APIConnectionError,
+                    TypeSafeAPIConnectionError,
+                    TypeSafeRateLimitError,
+                    TypeSafeInternalServerError,
+                ),
+            ) or (isinstance(exc, openai.APIStatusError) and (exc.status_code == 429 or 500 <= exc.status_code < 600)):
                 raise RetryableCaseError(message) from exc
             return CaseResult(output={"error": message}, output_kind="record", context={**context, "error": message})
         finally:
-            chat.client.close()
+            chat.close()
         output = scoring.summary(simulation)
         stage.output(output)
     return CaseResult(
