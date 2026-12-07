@@ -6,10 +6,12 @@ One case asks a hosted Workbench to return `frame-times.json` for two series of 
 | --- | --- |
 | Workbench author | `evals/eval.yml`, `train/frame-times-01/prompt.md`, the case timeout in `case.yml`, and an executable `check`. This case also includes grader input in `check-files/samples.json` and a known-good file in `reference/` for calibration. |
 | Customer connecting Beaker | The existing agent configuration and one binding in `.beaker/beaker_integration.py`: `workbench_integration()`. Configure the Workbenches org credential and published version IDs on the agent. |
-| Shared helper in this PR | `src/frame_times/import_evals.py` converts the suite to Beaker rows and uploads a pinned dataset revision. `workbenches.py` launches the selected version, records native events and fetches every listed outbox file by run ID. `check_runner.py` executes the digest-verified check and converts verdicts to a Beaker score. These modules are cookbook prototypes for SDK code. |
+| Shared helper in this PR | `src/frame_times/import_evals.py` converts the suite to Beaker rows and uploads a pinned dataset revision. `workbenches.py` binds case execution and scoring to Beaker’s Workbenches SDK. `check_runner.py` executes the digest-verified check and converts verdicts to a Beaker score. The recipe keeps its grading code in `check_runner.py` and `evals/`. |
 | Released Beaker platform | Dataset storage, GitHub-backed integrations, candidate execution, trace storage, score aggregation and run reports. The existing CLI launches the run. |
 
 ## Run it
+
+Use a Beaker deployment with an SDK build that includes `beaker.sdk.workbenches`. For a local run with the preview SDK, install its wheel in the recipe environment after syncing.
 
 From this directory, run `uv sync --group dev --locked` and `uv run beaker login`. Link your fork with `uv run beaker agent setup "Workbenches Frame Times" --repo ORG/REPO`. Configure `WB_BASELINE_VERSION_ID`, `WB_CANDIDATE_VERSION_ID` and `WORKBENCHES_API_KEY` in the Beaker agent environment. The key needs to launch cloud runs and read outcomes. Configure the model connection in Workbenches.
 

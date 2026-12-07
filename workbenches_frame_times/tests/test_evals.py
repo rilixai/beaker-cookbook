@@ -39,30 +39,24 @@ def test_reject_unrepresented_suite_inputs(tmp_path):
         convert(suite, tmp_path)
 
 
-def test_fetch_entire_outbox_from_one_run(monkeypatch):
+def test_score_case_uses_only_the_returned_run_id(monkeypatch):
     import asyncio
-    from unittest.mock import AsyncMock, Mock, call
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
     from frame_times import workbenches
 
-    base = "runs/wb_example/outcome/files"
-    files = [{"path": "frame-times.json", "size": 2}, {"path": "plots/a b.bin", "size": 1}]
-    listing = AsyncMock(return_value={"files": files})
-    fetch = Mock(side_effect=[b"{}", b"\xff"])
-    monkeypatch.setattr(workbenches, "api", listing)
-    monkeypatch.setattr(workbenches, "request", fetch)
-    assert asyncio.run(workbenches.fetch_outbox("wb_example")) == {
-        "frame-times.json": b"{}",
-        "plots/a b.bin": b"\xff",
-    }
-    listing.assert_awaited_once_with(base)
-    assert fetch.call_args_list == [
-        call(base + "/frame-times.json", expected_size=2),
-        call(base + "/plots/a%20b.bin", expected_size=1),
-    ]
-    listing.return_value = {"files": []}
-    assert asyncio.run(workbenches.fetch_outbox("wb_example")) == {}
-    listing.return_value = {"files": [*files, {"path": "../escape", "size": 0}]}
-    with pytest.raises(ValueError, match="Invalid eval file path"):
-        asyncio.run(workbenches.fetch_outbox("wb_example"))
-    assert fetch.call_count == 2
+    root = SUITE / "train/frame-times-01"
+    row, _ = workbenches.read_case(root, {})
+    files = {"frame-times.json": (root / "reference/frame-times.json").read_bytes()}
+    fetch = AsyncMock(return_value=files)
+    monkeypatch.setattr(workbenches, "_client", lambda: SimpleNamespace(fetch_outbox=fetch))
+    score = asyncio.run(
+        workbenches.workbench_integration().score_case(
+            case=SimpleNamespace(id=row["id"], expected=row["expected"]),
+            result=SimpleNamespace(context={"wb_run_id": "wb_example"}),
+            case_files_dir=Path("."),
+        )
+    )
+    fetch.assert_awaited_once_with("wb_example")
+    assert score.objective == 1
