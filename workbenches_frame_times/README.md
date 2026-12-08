@@ -30,7 +30,7 @@ beaker run status "$run_id" --agent workbenches-frame-times --watch --json > res
 jq '.metrics.workbench | {status, selected_version_id, package_url, train_score}' result.json
 ```
 
-An `improved` result names the winning private version. `no improvement` means Beaker kept the source version. Cleanup can continue after Beaker reports `COMPLETED`. Run the next block after cleanup. If the check still returns `false`, check again after the next sweep.
+An `improved` result names the winning private version. `no improvement` means Beaker kept the source version. Cleanup can continue after Beaker reports `COMPLETED`. Run the next block after cleanup. Export the owning Workbenches org key as `WORKBENCHES_API_KEY` in your local shell before downloading. If the check still returns `false`, check again after the next sweep.
 
 ```sh
 beaker run status "$run_id" --agent workbenches-frame-times --json > after-cleanup.json
