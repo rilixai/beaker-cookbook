@@ -12,12 +12,13 @@ Setup, datasets, and objectives are in the [main README](../README.md#beaker-int
 Use the normal TGC or SGC dataset and integration configuration. Case files
 contain only the starting-state snapshot. The evaluator, grading requirements,
 private task generator, and source excerpts selected by the task's ground-truth
-API list stay out of case files. The official answer and selected private
-grading inputs stay in case metadata.
+API list stay out of case files. The official answer, private grading inputs,
+task evaluator code, and compact API docs for required APIs stay in case metadata.
 
 The loader uses the data from rollout setup and applies the task's database
 changes to in-memory copies. Starting state covers task-user-visible records
 for Spotify, Phone, Venmo, Simple Note, and File System. It marks truncated
 views, unsupported apps, and binary placeholders. File contents are scoped to
-home-relative paths named in the task. The evidence identifies files unchanged
-from the base snapshot. A binary placeholder remains a placeholder.
+home-relative paths named in the task, falling back to the user's home directory
+when no explicit path appears. The evidence identifies files unchanged from the
+base snapshot. A binary placeholder remains a placeholder.

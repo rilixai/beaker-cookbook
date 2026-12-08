@@ -12,18 +12,6 @@ from audit_visibility import PROJECTORS, account_id, phone_venmo_links
 from beaker import CaseFile
 
 
-GRADER_FIELDS = {
-    "spotify.review_song": {"to_add_review_song_ids", "to_update_review_song_ids"},
-    "spotify.update_song_review": {"to_add_review_song_ids", "to_update_review_song_ids"},
-    "venmo.like_transaction": {
-        "recent_transaction_ids",
-        "relative_transaction_ids",
-        "recent_relative_transaction_ids",
-    },
-    "venmo.create_transaction": {"grocery_cost", "friend_phone_user_id", "friend_venmo_user_id"},
-}
-
-
 def stage_task_evidence(
     data: Path,
     task: Path,
@@ -40,8 +28,8 @@ def stage_task_evidence(
     path = directory / "starting-state.json"
     path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     attachment = CaseFile((Path(prefix) / path.name).as_posix(), path)
-    # Keep expected values in metadata, outside the files passed to the rollout.
-    return (attachment,), grader_metadata(ground, required_apis)
+    # Keep expected values, evaluator code, and API-hinted docs in metadata, outside the files passed to the rollout.
+    return (attachment,), grader_metadata(data, ground, required_apis)
 
 
 def starting_state(data: Path, task: Path, specs: dict[str, Any], required_apis: set[str]) -> dict[str, Any]:
@@ -91,10 +79,53 @@ def starting_state(data: Path, task: Path, specs: dict[str, Any], required_apis:
     }
 
 
-def grader_metadata(ground: Path, required_apis: set[str]) -> dict[str, Any]:
-    metadata = {"official_answer": json.loads((ground / "answer.json").read_text())}
-    fields = set().union(*(GRADER_FIELDS[api] for api in required_apis & GRADER_FIELDS.keys()))
-    if fields:
-        private = json.loads((ground / "private_data.json").read_text())
-        metadata["grader_inputs"] = {key: private[key] for key in sorted(fields & private.keys())}
+def _compact_api_docs(data: Path, required_apis: set[str]) -> dict[str, Any]:
+    docs_dir = data / "api_docs" / "standard"
+    if not docs_dir.is_dir():
+        return {}
+    by_app: dict[str, list[str]] = {}
+    for full_name in sorted(required_apis):
+        if "." not in full_name:
+            continue
+        app, api = full_name.split(".", 1)
+        by_app.setdefault(app, []).append(api)
+    result: dict[str, Any] = {}
+    for app, api_names in by_app.items():
+        doc_path = docs_dir / f"{app}.json"
+        if not doc_path.is_file():
+            continue
+        app_docs = json.loads(doc_path.read_text())
+        for api in api_names:
+            entry = app_docs.get(api)
+            if not isinstance(entry, dict):
+                continue
+            result[f"{app}.{api}"] = {
+                "description": entry.get("description"),
+                "parameters": [
+                    {
+                        "name": param.get("name"),
+                        "type": param.get("type"),
+                        "required": param.get("required"),
+                    }
+                    for param in entry.get("parameters") or ()
+                    if isinstance(param, dict) and param.get("name") != "access_token"
+                ],
+                "response_success": (entry.get("response_schemas") or {}).get("success"),
+            }
+    return result
+
+
+def grader_metadata(data: Path, ground: Path, required_apis: set[str]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"official_answer": json.loads((ground / "answer.json").read_text())}
+    private_path = ground / "private_data.json"
+    if private_path.is_file():
+        private = json.loads(private_path.read_text())
+        if private:
+            metadata["grader_inputs"] = private
+    evaluation_path = ground / "evaluation.py"
+    if evaluation_path.is_file():
+        metadata["evaluation_code"] = evaluation_path.read_text(encoding="utf-8")
+    api_docs = _compact_api_docs(data, required_apis)
+    if api_docs:
+        metadata["api_docs"] = api_docs
     return metadata
