@@ -2,14 +2,33 @@
 
 One case asks a hosted Workbench to return `frame-times.json` for two series of 20 measurements. The same executable check grades a reference with Pompeii’s CLI and a real cloud outcome with Beaker.
 
+## Run it with the native Workbenches integration
+
+Use the Beaker preview and CLI build from [Beaker PR #2020](https://github.com/rilixai/beaker-ai/pull/2020). Set `BEAKER_API_BASE_URL` and `BEAKER_API_KEY` for that same deployment. In Workbenches, set up a model connection for the org that will run the tasks.
+
+Use [baseline-instructions.md](baseline-instructions.md) as the instructions in a private copy of the frame-times workbench. The baseline deliberately uses a one-based percentile rank as a zero-based index. With these samples, that skips past the expected result in both series. The same grader should give the baseline 6/8 and a corrected version 8/8.
+
+1. Enroll the workbench once with Beaker `POST /v1/agents`. Send `{"name":"Workbenches Frame Times","integration_kind":"workbench","workbench_id":"<workbench UUID>"}`. The response includes the agent ID and key.
+2. Set the owning Workbenches org key in the Beaker agent’s encrypted `WORKBENCHES_API_KEY` environment variable.
+3. From this directory, upload the cases and grading scripts, then start a run.
+
+```sh
+beaker workbenches upload-evals evals --agent workbenches-frame-times --name frame-times
+beaker run trigger --agent workbenches-frame-times \
+  --config '{"harnessOptimization":{"singleRolloutMode":true,"maxCandidates":1,"evaluationIdleTimeoutEnabled":false},"caseRetryLimit":0,"maxConcurrency":1}' \
+  --instructions 'Evaluate the baseline and one edit. Review the p95 array index in instructions.md. Keep the model, task, and timeout fixed.'
+```
+
+The CLI imports the prompts as a dataset and uploads the scripts and support files as a private artifact. Beaker pins both and the latest Workbenches version when the run starts. It runs the supplied check on the files from that exact Workbenches run. For this path, the customer supplies `evals/` and a Workbenches org key. The recipe’s Python integration is optional.
+
+## Run it with a custom Python integration
+
 | Owner | What they supply |
 | --- | --- |
 | Workbench author | `evals/eval.yml`, `train/frame-times-01/prompt.md`, the case timeout in `case.yml`, and an executable `check`. This case also includes grader input in `check-files/samples.json` and a known-good file in `reference/` for calibration. |
 | Customer connecting Beaker | The existing agent configuration and one binding in `.beaker/beaker_integration.py`: `workbench_integration()`. Configure the Workbenches org credential and published version IDs on the agent. |
-| Shared helper in this PR | `src/frame_times/import_evals.py` converts the suite to Beaker rows and uploads a pinned dataset revision. `workbenches.py` binds case execution and scoring to Beaker’s Workbenches SDK. `check_runner.py` executes the digest-verified check and converts verdicts to a Beaker score. The recipe keeps its grading code in `check_runner.py` and `evals/`. |
+| Custom Python integration | `src/frame_times/import_evals.py` converts the suite to Beaker rows and uploads a pinned dataset revision. `workbenches.py` binds case execution and scoring to Beaker’s Workbenches SDK. `check_runner.py` executes the digest-verified check and converts verdicts to a Beaker score. The recipe keeps its grading code in `check_runner.py` and `evals/`. |
 | Released Beaker platform | Dataset storage, GitHub-backed integrations, candidate execution, trace storage, score aggregation and run reports. The existing CLI launches the run. |
-
-## Run it
 
 Use a Beaker deployment with an SDK build that includes `beaker.sdk.workbenches`. For a local run with the preview SDK, install its wheel in the recipe environment after syncing.
 
@@ -25,7 +44,7 @@ uv run beaker run trigger --agent workbenches-frame-times --ref BRANCH \
 
 Use the pushed branch and the returned `dataset_revision` for `BRANCH` and `REV`. This command measures the baseline once. For a comparison, the integration exposes one editable target, `workbench/version.txt`. Its two values select the pinned baseline and candidate versions.
 
-## From prompt to score
+### How the custom integration scores a case
 
 1. The importer sends `prompt.md` and the timeout as case input. Only a SHA-256 digest of the grading policy enters the row’s expected data. The integration build packages the check and its support files from the same checkout. Customers maintain one source of cases and checks.
 2. Beaker calls the helper’s `run_case`. It posts the task to Pompeii’s `POST /v1/runs`, records the returned ID, and reads `GET /v1/runs/{id}/events` until the run ends. The Workbenches agent receives the prompt.
