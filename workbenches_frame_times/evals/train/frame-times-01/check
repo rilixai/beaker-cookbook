@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const sample = JSON.parse(readFileSync(new URL('./check-files/samples.json', import.meta.url), 'utf8'));
+let report;
+try {
+  report = JSON.parse(readFileSync('frame-times.json', 'utf8'));
+} catch (error) {
+  if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+}
+const verdicts = [];
+function check(id, passed) {
+  verdicts.push({ id, score: Number(passed), required: true });
+}
+check('schema', report?.schema === 'beaker.frame-times.v1');
+check('case_id', report?.case_id === sample.id);
+for (const series of ['baseline', 'candidate']) {
+  const frames = sample[`${series}_ms`];
+  const sorted = [...frames].sort((a, b) => a - b);
+  const actual = report?.[series];
+  check(`${series}.frames`, actual?.frames === frames.length);
+  check(`${series}.over_budget`, actual?.over_budget === frames.filter(ms => ms > sample.frame_budget_ms).length);
+  check(`${series}.p95_ms`, actual?.p95_ms === sorted[Math.ceil(0.95 * frames.length) - 1]);
+}
+writeFileSync(process.env.WORKBENCH_EVAL_RESULT, JSON.stringify({ verdicts }));
