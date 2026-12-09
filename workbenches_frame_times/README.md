@@ -16,11 +16,10 @@ import os
 from beaker.client import BeakerClient
 
 beaker = BeakerClient(os.environ["BEAKER_API_BASE_URL"], api_key=os.environ["BEAKER_API_KEY"])
-agent = beaker.create_agent(name="Workbenches Frame Times", workbench_id=os.environ["WORKBENCH_ID"])
-beaker.set_agent_env_var(
-    agent_id=agent["id"],
-    name="WORKBENCHES_API_KEY",
-    value=os.environ["WORKBENCHES_API_KEY"],
+agent = beaker.create_workbench_agent(
+    name="Workbenches Frame Times",
+    workbench_id=os.environ["WORKBENCH_ID"],
+    workbenches_api_key=os.environ["WORKBENCHES_API_KEY"],
 )
 print(agent["key"])
 ```
@@ -45,15 +44,15 @@ beaker run status "$run_id" --agent workbenches-frame-times --watch --json > res
 jq '.metrics.workbench | {status, selected_version_id, package_url, train_score}' result.json
 ```
 
-An `improved` result names the winning private version. `no improvement` means Beaker kept the source version. Download a winner with the same Workbenches org key.
+A `candidate_selected` result names the private version Beaker chose. `no improvement` means Beaker kept the source version. Download a winner with the same Workbenches org key.
 
 ```sh
-jq -e '.status == "COMPLETED" and .metrics.workbench.status == "improved"' result.json &&
+jq -e '.status == "COMPLETED" and .metrics.workbench.status == "candidate_selected"' result.json &&
   printf 'Authorization: Bearer %s\n' "$WORKBENCHES_API_KEY" |
   curl --fail --silent --show-error --header @- --output winner-package.json \
     "$(jq -er '.metrics.workbench.package_url' result.json)"
 ```
 
-To adopt the winner, apply its instruction edit to the original workbench, keep its `evals/`, and publish a new source version. [Preview cleanup verification](https://github.com/rilixai/beaker-ai/pull/2020#verification)
+To adopt the winner, download the Beaker change set, apply its instruction edit to the original Workbench, and publish a new source version with its `evals/` intact. [Download and apply the change set](https://github.com/rilixai/beaker-ai/blob/workbenches-runtime/docs/workbenches/README.md#4-review-and-adopt-the-winner) · [Preview cleanup verification](https://github.com/rilixai/beaker-ai/pull/2020#hosted-verification)
 
 This recipe uses a Node-compatible grader against returned outbox files. [Workbenches eval format](https://github.com/pompeii-labs/workbenches/blob/v1.11.0/EVALS.md) · [Beaker integration design](https://app.notion.com/p/4307f5b6b50f81b6ad39c3b4449208e5)
