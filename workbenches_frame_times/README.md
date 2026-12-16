@@ -30,3 +30,4 @@ Use the pushed branch and the returned `dataset_revision` for `BRANCH` and `REV`
 3. Beaker calls the helper’s `score_case`. It lists `GET /v1/runs/{id}/outcome/files`, then downloads every listed file from that **same ID** with its original relative path. The helper verifies that its packaged check and support files match the dataset digest. The check opens `./frame-times.json` in the staged outbox and writes verdicts to `WORKBENCH_EVAL_RESULT`. The eight equally weighted verdicts cover the schema, case ID, and each series’ frame count, over-budget count and p95. Seven passing checks earn 0.875. A missing file earns zero. The terminal event is recorded separately from artifact quality.
 
 This example supports deterministic, single-file Node-compatible checks against returned files. The helper uses Deno with restricted file access. Rubrics, workspace fixtures, arbitrary shell checks and grading the live sandbox need separate support.
+
