@@ -82,11 +82,16 @@ async def test_run_case_calls_the_agent_once_per_item_and_never_passes_siblings(
 
     monkeypatch.setattr(agent, "answer", stub)
     monkeypatch.chdir(ROOT)
-    result = await integration.run_case(case_input=case.input, runtime=runtime(RecordingTrace()))
+    trace = RecordingTrace()
+    result = await integration.run_case(case_input=case.input, runtime=runtime(trace))
     assert [i.id for i in seen] == [i["id"] for i in case.input["items"]]
     assert all(set(i.model_dump()) == {"id", "state", "questions"} for i in seen)
     assert len({i.state for i in seen}) == len(seen)
     assert [o["id"] for o in result.output["items"]] == [i.id for i in seen]
+    assert all(o["error"] is None and o["decision_calls"] == 0 for o in result.output["items"])
+    assert trace.model_calls == []
+    scored = await integration.score_case(case=case, result=result, case_files_dir=ROOT)
+    assert scored.field_scores["item_accuracy"] == pytest.approx(2 / 3)
 
 
 async def test_case_input_has_no_labels(integration: ModuleType) -> None:

@@ -134,12 +134,12 @@ goes in front of the question's own instructions. The seed file is empty, so the
 seed request is exactly upstream's.
 
 A candidate may add text to the instructions or option texts, pre-process the
-state, make several decision calls, or add chat calls (`session.chat`, traced
-and following the run's model). `decide.py` rejects any request that drops,
-reorders, adds or edits an option, changes the question type, or removes the
-question text. The agent's final answer must be the probabilities of one of the
-item's own decision calls: chat calls may shape the requests, but the decision
-model makes the decision.
+state, answer deterministically with Python rules, make one or more decision
+calls, or add chat calls (`session.chat`, traced and following the run's model).
+`decide.py` rejects any decision request that drops, reorders, adds or edits an
+option, changes the question type, or removes the question text. The agent's
+final answer must be a valid probability distribution over the item's original
+options.
 
 Every decision call is traced as `model_call(operation="systemone",
 provider="typesafe", model=..., server_address="api.typesafe.ai")` with its

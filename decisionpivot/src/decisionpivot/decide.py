@@ -185,7 +185,6 @@ class Session:
         self.target = target
         self.trace: Tracer = trace or NullTracer()
         self.calls: list[CallRecord] = []
-        self.decisions: list[dict[str, float]] = []
         self._chat_factory = chat_factory
         self._chat: ChatModel | None = None
         self._client = client
@@ -250,9 +249,8 @@ class Session:
                 raise DecisionError("malformed_answer", str(exc)[:300]) from exc
             call.output(answer)
         self.calls.append(CallRecord("systemone", response.model, latency, usage.input_tokens, usage.output_tokens))
-        self.decisions.append(dict(zip(original.keys, p, strict=True)))
         return Decision(
-            probabilities=self.decisions[-1],
+            probabilities=dict(zip(original.keys, p, strict=True)),
             model=response.model,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
@@ -327,26 +325,16 @@ class Outcome:
         }
 
 
-def validate_answer(
-    item: Item, answer: Mapping[str, float], decisions: Sequence[Mapping[str, float]]
-) -> dict[str, float]:
-    """The final distribution covers exactly the item's options and is one the decision model returned.
-
-    The agent may make several decision calls and pick among them, and may use chat
-    calls to shape its requests, but the decision itself comes from the decision model.
-    """
+def validate_answer(item: Item, answer: Mapping[str, float]) -> dict[str, float]:
+    """The agent's final distribution must cover exactly the item's options."""
     keys = item.question.keys
     if not isinstance(answer, Mapping) or set(answer) != set(keys):
         raise DecisionError("missing_option", "the answer must give a probability for every original option")
     try:
-        p = dict(zip(keys, probabilities_from({"type": "choice", "probabilities": dict(answer)}, keys), strict=True))
+        p = probabilities_from({"type": "choice", "probabilities": dict(answer)}, keys)
     except ValueError as exc:
         raise DecisionError("malformed_answer", str(exc)) from exc
-    if not any(all(math.isclose(p[k], d[k], rel_tol=1e-9, abs_tol=1e-12) for k in keys) for d in decisions):
-        raise DecisionError(
-            "answer_not_from_decision", "the answer must be the probabilities of one of this item's decision calls"
-        )
-    return p
+    return dict(zip(keys, p, strict=True))
 
 
 async def run_item(
@@ -366,8 +354,7 @@ async def run_item(
     retryable = False
     async with Session(item, target=target, trace=trace, chat_factory=chat_factory, client=client) as session:
         try:
-            answer = await solver(item, session, instructions)
-            probabilities = validate_answer(item, answer, session.decisions)
+            probabilities = validate_answer(item, await solver(item, session, instructions))
         except DecisionError as exc:
             error, retryable = str(exc), exc.retryable
         except Exception as exc:  # a candidate bug is a failed item, not a crashed run
