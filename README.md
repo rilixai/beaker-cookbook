@@ -38,6 +38,7 @@ research, knowledge work, app control, and enterprise automation.
 | [`jev_banking77/`](jev_banking77/) | BANKING77: native Jev decisions route banking support messages to 77 intents. Optimize instructions and intent descriptions against fixed labels and exact-match scoring. |
 | [`alfworld/`](alfworld/) | ALFWorld: a household agent in text games that picks every action with native Jev decisions, one Choice question per step over the admissible commands. Optimize the instructions and agent loop; scored by task success within 50 steps. |
 | [`clinc150_router/`](clinc150_router/) | CLINC150: a chat-model router sends virtual-assistant requests to 150 intents or out-of-scope. Optimize the prompts and router code for accuracy and track in-scope accuracy and out-of-scope recall separately. |
+| [`healthbench/`](healthbench/) | OpenAI HealthBench: a health-conversation agent answers realistic medical chats, graded criterion by criterion against physician-written rubrics by an LLM judge. Optimize the system prompt. |
 
 Each recipe is a standalone uv project with its own README covering setup, commands, and expected scores.
 
