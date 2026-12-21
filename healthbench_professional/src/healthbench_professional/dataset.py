@@ -15,7 +15,9 @@ DATA_URL = (
     "349962fd46dd02343a0d8a606491baf59154ea1a/healthbench_professional_eval.jsonl"
 )
 DATA_SHA256 = "d44b08e6e952e04c945e2c406f02533d9e7a989a84e35820ee7efdff20c9e4e2"
-TEST_SIZE = 155
+# Beaker datasets stay at 128 cases or fewer; the hash order makes this a uniform sample.
+TEST_SIZE = 40
+TRAIN_SIZE = 88
 CASE_FIELDS = ("id", "conversation", "rubric_items", "use_case", "type", "difficulty", "specialty")
 
 
@@ -36,6 +38,6 @@ def download_rows(cache_path: Path) -> list[dict[str, Any]]:
 
 
 def split_rows(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """No official split exists, so the ``TEST_SIZE`` rows with the lowest id hash are test."""
+    """No official split exists: the lowest id hashes are test, the next ``TRAIN_SIZE`` are train."""
     ranked = sorted(rows, key=lambda row: hashlib.sha256(row["id"].encode()).hexdigest())
-    return {"train": ranked[TEST_SIZE:], "test": ranked[:TEST_SIZE]}
+    return {"train": ranked[TEST_SIZE : TEST_SIZE + TRAIN_SIZE], "test": ranked[:TEST_SIZE]}

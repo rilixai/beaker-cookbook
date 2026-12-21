@@ -1,6 +1,6 @@
-"""Download HealthBench Professional, split it 370/155 and upload it as a Beaker dataset.
+"""Download HealthBench Professional, sample 88 train / 40 test and upload it as a Beaker dataset.
 
-Usage (from healthbench_professional/): uv run python .beaker/build_dataset.py --name healthbench-professional
+Usage (from healthbench_professional/): uv run python .beaker/build_dataset.py --name healthbench-professional-128
 """
 
 from __future__ import annotations

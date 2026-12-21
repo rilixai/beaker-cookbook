@@ -18,13 +18,13 @@ The paper's grader, as in OpenAI's `simple-evals` professional mode:
 ## Data
 
 There is no official split (OpenAI keeps its own held-out set), so `build_dataset.py` downloads the pinned JSONL,
-checks its SHA-256 and puts the 155 rows with the lowest `sha256(id)` in test and the other 370 in train. It drops the
-physician reference answer and the canary string. The data is never committed.
+checks its SHA-256 and keeps 128 of the 525 rows: the 40 with the lowest `sha256(id)` are test and the next 88 are
+train (Beaker datasets stay at 128 cases or fewer). It drops the physician reference answer and the canary string. The data is never committed.
 
 OpenAI asks that examples not be posted online: keep runs on this recipe private (no public runs).
 
 ```bash
 uv sync --group dev
-uv run python .beaker/build_dataset.py --name healthbench-professional
-beaker run trigger --agent healthbench-professional --dataset healthbench-professional@<revision>
+uv run python .beaker/build_dataset.py --name healthbench-professional-128
+beaker run trigger --agent healthbench-professional --dataset healthbench-professional-128@<revision>
 ```
