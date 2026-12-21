@@ -1,7 +1,7 @@
 """Convert HealthBench's public JSONL into Beaker train/test splits and upload them.
 
-Usage (from healthbench/): uv run python .beaker/build_dataset.py --name healthbench-300 --train-limit 200 --test-limit 100
-Limits take a stable random sample of each split; omit them to upload the whole split.
+Usage (from healthbench/): uv run python .beaker/build_dataset.py --name healthbench-128
+Limits take a stable random sample of each split; together they stay at 128 cases or fewer.
 """
 
 from __future__ import annotations
@@ -16,14 +16,19 @@ from pathlib import Path
 from healthbench.data.dataset import load_records
 
 
+MAX_CASES = 128
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
     parser.add_argument("--subset", default="full", choices=["full", "hard", "consensus"])
     parser.add_argument("--agent", default="healthbench")
-    parser.add_argument("--train-limit", type=int)
-    parser.add_argument("--test-limit", type=int)
+    parser.add_argument("--train-limit", type=int, default=88)
+    parser.add_argument("--test-limit", type=int, default=40)
     args = parser.parse_args()
+    if args.train_limit + args.test_limit > MAX_CASES:
+        parser.error(f"--train-limit + --test-limit must be at most {MAX_CASES}")
 
     splits = {
         "train": load_records(args.subset, "train", limit=args.train_limit),

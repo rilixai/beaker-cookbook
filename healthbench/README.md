@@ -97,9 +97,9 @@ no `gpt-4.1`, so hosted scores are not comparable with published ones).
 
 ```bash
 cd healthbench
-uv run python .beaker/build_dataset.py --name healthbench-300 --train-limit 200 --test-limit 100
-uv run beaker run smoke --dataset healthbench-300
-uv run beaker run trigger --dataset healthbench-300
+uv run python .beaker/build_dataset.py --name healthbench-128
+uv run beaker run smoke --dataset healthbench-128
+uv run beaker run trigger --dataset healthbench-128
 ```
 
 ## Development
