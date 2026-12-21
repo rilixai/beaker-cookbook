@@ -1,0 +1,36 @@
+[project]
+name = "healthbench-professional"
+version = "0.1.0"
+description = "OpenAI's HealthBench Professional: clinician chat tasks graded by a per-criterion rubric judge."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["openai>=1.50", "pydantic>=2.11,<3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/healthbench_professional"]
+
+[dependency-groups]
+dev = ["beaker-sdk>=0.6.11,<0.7", "ruff", "mypy", "pytest"]
+
+[tool.ruff]
+line-length = 119
+extend-include = [".beaker/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+lines-after-imports = 2
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/healthbench_professional", ".beaker/beaker_integration.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
