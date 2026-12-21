@@ -18,6 +18,8 @@ from openai import OpenAI
 MAX_TURNS = 60
 READ_LINE_LIMIT = 400
 GREP_MATCH_LIMIT = 100
+# Room for a full verdicts.json write; Anthropic models otherwise get a small default.
+MAX_OUTPUT_TOKENS = 32_000
 # Times the judge is reminded when it stops before verdicts.json covers every rubric.
 MAX_REMINDERS = 2
 
@@ -149,13 +151,17 @@ class ScoringModelJudge:
         for _turn in range(MAX_TURNS):
             with current_trace().model_call(
                 operation="chat.completions",
-                provider="openai",
+                provider=self._model.partition(":")[0] if ":" in self._model else "openai",
                 model=self._model,
                 input_messages=messages,
                 server_address=self._client.base_url.host,
             ) as call:
                 response = self._client.chat.completions.create(
-                    model=self._model, messages=messages, tools=tools, extra_body=self._options
+                    model=self._model,
+                    messages=messages,
+                    tools=tools,
+                    max_completion_tokens=MAX_OUTPUT_TOKENS,
+                    extra_body=self._options,
                 )
                 call.output(to_json_safe(response.model_dump(mode="json")))
             message = response.choices[0].message
