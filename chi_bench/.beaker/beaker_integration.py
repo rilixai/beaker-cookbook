@@ -39,6 +39,7 @@ from chi_prior_auth.world import open_world
 DEFAULT_MODEL = "gpt-6-luna"
 # GPT-6 Luna requires "none" for tool calling through Chat Completions; the gateway sets effort itself.
 DEFAULT_REASONING = "none"
+LOCAL_JUDGE_MODEL = "gpt-6.1-terra"
 SYSTEM_PROMPT_FILE = Path("prompts/system.md")
 
 
@@ -125,13 +126,11 @@ async def score_case(*, case: Case, result: CaseResult, case_files_dir: Path) ->
     if not isinstance(exported, dict):
         raise RuntimeError("CaseResult.context has no exported world state")
     target = scoring_inference_target()
-    reasoning_effort: str | None
     if target is None:
-        client, model = openai.OpenAI(max_retries=4, timeout=300), DEFAULT_MODEL
-        reasoning_effort = DEFAULT_REASONING
+        client, model = openai.OpenAI(max_retries=4, timeout=300), LOCAL_JUDGE_MODEL
     else:
         client = openai.OpenAI(api_key=target.api_key, base_url=target.base_url, max_retries=4, timeout=300)
-        model, reasoning_effort = target.model, None
+        model = target.model
     with client:
         return await asyncio.to_thread(
             scoring.verify,
@@ -139,7 +138,7 @@ async def score_case(*, case: Case, result: CaseResult, case_files_dir: Path) ->
             exported=exported,
             client=client,
             model=model,
-            reasoning_effort=reasoning_effort,
+            reasoning_effort=None,
         )
 
 
