@@ -92,7 +92,7 @@ conversation. Start with `--limit 20`.
 
 `.beaker/beaker_integration.py` exposes `agent/prompts.py` as the optimization
 target. Hosted runs answer with `gpt-6-luna` and grade with the pinned
-`scorer_model` in `.beaker/beaker.yaml` (also `gpt-6-luna`: Beaker's catalog has
+`scorer_model` in `.beaker/beaker.yaml` (`gpt-6.1-terra`: Beaker's catalog has
 no `gpt-4.1`, so hosted scores are not comparable with published ones).
 
 ```bash

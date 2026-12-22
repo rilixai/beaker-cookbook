@@ -86,8 +86,8 @@ class LunaAgent(HealthBenchAgent):
         return AgentOutput(response=completion.choices[0].message.content or "", usage=usage)
 
 
-class LunaGrader(RubricGrader):
-    """The reference grader without ``temperature``, which gpt-6-luna rejects."""
+class NoTemperatureGrader(RubricGrader):
+    """The reference grader without ``temperature``, which GPT-6 models reject."""
 
     async def grade_criterion(self, conversation: list[dict[str, str]], item: RubricItem) -> CriterionGrade:
         prompt = GRADER_TEMPLATE.replace("<<conversation>>", render_conversation(conversation)).replace(
@@ -165,7 +165,7 @@ async def score_case(*, case: Case, result: CaseResult, case_files_dir: Path) ->
     else:
         client, judge_model = AsyncOpenAI(base_url=target.base_url, api_key=target.api_key), target.model
     async with client:
-        grader = LunaGrader(client, model=judge_model, max_retries=HealthBenchConfig().grader_max_retries)
+        grader = NoTemperatureGrader(client, model=judge_model, max_retries=HealthBenchConfig().grader_max_retries)
         grades = await grader.grade(prompt, response, rubrics)
 
     metrics = case_metrics(grades, expected["example_tags"])
