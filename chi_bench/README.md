@@ -75,11 +75,11 @@ Same as upstream:
 
 - **Data:** `chi-bench-v1.0.0`. Upstream's data repair scripts only touch payer tasks.
 - **Simulator, tools and verifier:** upstream's code at `045efd7`.
+
 Different from upstream:
 
 - **Judge model.** Upstream judges with `claude-opus-4-7` in Claude Code. Set `scorer_model:
   anthropic:claude-opus-4-7` in `.beaker/beaker.yaml` before quoting numbers against the leaderboard.
-
 - **No handbook.** Upstream's agents get the gated `managed-care-operations-handbook` skill
   (non-commercial, NDA). This recipe does not use it. The agent and judge get only each task's
   public policy files.
