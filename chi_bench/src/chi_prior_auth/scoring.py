@@ -32,15 +32,54 @@ def verify(
     if scorecard["scoring_status"] != "valid":
         reason = result.rubric.get("judge_unavailable_reason")
         raise RuntimeError(f"Verifier could not score {scorecard['invalid_checks']}: {reason}")
-    return to_case_score(scorecard, judge.verdicts)
+    return to_case_score(scorecard, judge.verdicts, compared_values(exported, expectations))
 
 
-def to_case_score(scorecard: dict[str, Any], verdicts: dict[str, Any]) -> CaseScore:
+def compared_values(exported: dict[str, Any], expectations: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
+    """Accepted and actual values behind upstream's rule checks, which report only pass or fail."""
+    from chi_bench.verifier.stages._provider_actions import (
+        expected_provider_final_action,
+        expected_provider_terminal_status,
+    )
+    from chi_bench.verifier.stages._provider_new_referral_targets import resolve_provider_new_referral_targets
+
+    target = resolve_provider_new_referral_targets(exported, expectations)
+    request, case = target.service_request or {}, target.case or {}
+    accepted = expectations.get("expected_service_request") or {}
+    pre_submission = expectations.get("expected_provider_pre_submission") or {}
+    case_id = case.get("id")
+    determinations = [row for row in exported.get("provider_determinations", []) if row.get("case_id") == case_id]
+    documents = [row for row in exported.get("target_documents", []) if row.get("case_id") == case_id]
+    return {
+        "new_referral.procedure_code": (accepted.get("acceptable_procedure_codes"), request.get("procedure_code")),
+        "new_referral.required_diagnosis_codes": (
+            accepted.get("required_diagnosis_codes"),
+            request.get("diagnosis_codes"),
+        ),
+        "new_referral.service_type": (accepted.get("acceptable_service_types"), request.get("service_type")),
+        "new_referral.site_of_service": (accepted.get("acceptable_sites_of_service"), request.get("site_of_service")),
+        "new_referral.case_status": (expected_provider_terminal_status(expectations), case.get("status")),
+        "provider_pre_submission.final_action": (
+            expected_provider_final_action(expectations),
+            determinations[-1].get("final_action") if determinations else None,
+        ),
+        "provider_pre_submission.required_documents_present": (
+            pre_submission.get("required_document_kinds"),
+            sorted({str(document.get("kind")) for document in documents}),
+        ),
+    }
+
+
+def to_case_score(
+    scorecard: dict[str, Any], verdicts: dict[str, Any], values: dict[str, tuple[Any, Any]]
+) -> CaseScore:
     """Objective is upstream's all-checks-pass reward, the leaderboard metric; partial credit is reported beside it."""
     checks = tuple(
         Check(
             name=name,
             verdict="pass" if status is True else "fail",
+            expected=values.get(name, (None, None))[0],
+            predicted=values.get(name, (None, None))[1],
             message=_judge_explanation(name, verdicts),
         )
         for name, status in scorecard["checks"].items()

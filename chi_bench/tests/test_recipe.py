@@ -30,10 +30,12 @@ def test_case_score_keeps_applicable_checks_and_judge_explanations() -> None:
         "fractional_reward": 0.5,
         "binary_reward": 0.0,
     }
-    score = to_case_score(scorecard, {"lmn": {"explanation": "No chart citation."}})
+    score = to_case_score(
+        scorecard, {"lmn": {"explanation": "No chart citation."}}, {"final_status": ("closed", "closed")}
+    )
     assert score.objective == 0.0
     assert score.field_scores["fractional_reward"] == 0.5
-    assert [(check.name, check.verdict, check.message) for check in score.checks] == [
-        ("final_status", "pass", None),
-        ("judge.lmn", "fail", "No chart citation."),
+    assert [(check.name, check.verdict, check.expected, check.message) for check in score.checks] == [
+        ("final_status", "pass", "closed", None),
+        ("judge.lmn", "fail", None, "No chart citation."),
     ]

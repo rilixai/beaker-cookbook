@@ -45,7 +45,7 @@ Tasks are split by a SHA-256 hash of the task id with seed `chi-bench-pa-provide
   a temp directory. The agent then calls the 30 provider-side MCP tools directly, named
   `<namespace>__<method>`.
 - **Agent:** a tool loop (`src/chi_prior_auth/agent.py`), capped at 80 turns. Without a model choice it
-  runs `gpt-6-luna` at reasoning `medium` through the Responses API, which GPT-6 Luna needs to reason
+  runs `gpt-6-luna` at reasoning `high` (the leaderboard's setting for GPT-5.6 Luna) through the Responses API, which GPT-6 Luna needs to reason
   between tool calls. It uses `OPENAI_API_KEY` (Beaker's provider proxy in hosted runs). A model choice
   goes through Beaker's inference gateway over Chat Completions (`src/chi_prior_auth/model_session.py`).
 - **No answers in reach:** the loop gets the instruction text, the tools and the policy files, not the
@@ -66,8 +66,8 @@ Local runs without Beaker's gateway judge with the same model through `OPENAI_AP
 
 - **Objective:** upstream's `binary_reward`, 1 only when every applicable check passes. Its mean is the
   leaderboard's pass@1.
-- **Also reported:** `fractional_reward` (the share of checks that pass), plus each check with its message,
-  so Beaker can see how close a failed task came.
+- **Also reported:** `fractional_reward` (the share of checks that pass), plus each check with the accepted
+  and actual values or the judge's explanation. Beaker sees these on training tasks only; the agent never does.
 
 The starting agent can score near 0, which Beaker's baseline check may pause on. To optimize anyway, pass
 `--config '{"harnessOptimization":{"baselineHealth":{"mode":"warn_only"}}}'`.

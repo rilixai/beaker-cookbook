@@ -37,7 +37,7 @@ from chi_prior_auth.world import open_world
 
 
 DEFAULT_MODEL = "gpt-6-luna"
-DEFAULT_REASONING_EFFORT = "medium"
+DEFAULT_REASONING_EFFORT = "high"
 LOCAL_JUDGE_MODEL = "gpt-6.1-terra"
 SYSTEM_PROMPT_FILE = Path("prompts/system.md")
 AGENT_FILE = Path("src/chi_prior_auth/agent.py")
