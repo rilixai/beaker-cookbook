@@ -95,6 +95,20 @@ Different from upstream:
   10 held-out test tasks. To score one agent on all 25, upload with `--all-test` and use `run trigger --eval`;
   after optimizing, say that 15 of those tasks were used for training.
 
+## Results
+
+GPT-6 Luna at reasoning `high`, all 25 tasks, three attempts each, judged by `claude-opus-4-7`. Beaker tuned on the
+15 train tasks only. This recipe ships the untuned agent, so a new run starts from "before".
+
+| `binary_reward` | Before | After |
+|---|---|---|
+| All 25 tasks | 6.7% (5/75) | 34.7% (26/75) |
+| 15 train tasks | 5/45 | 22/45 |
+| 10 held-out tasks | 0/30 | 4/30 |
+
+On the held-out tasks, the share of checks passed (`fractional_reward`) rose from 37% to 86%. The best stock agent on the
+leaderboard scored 36% on the 25 tasks (GPT-5.6 Sol in Codex, checked 2026-12-23).
+
 ## Licensing
 
 - CHI-Bench task data and code are Apache-2.0.
