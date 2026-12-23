@@ -5,7 +5,8 @@ A tool-using prior-authorization agent on [CHI-Bench](https://huggingface.co/dat
 agent works a provider-side referral in a simulated EHR, payer portal, fax and phone system. It then
 submits the request, or records why it should not.
 
-Beaker edits `prompts/system.md`. The simulator, task data and verifier stay fixed.
+Beaker edits the system prompt (`prompts/system.md`) and the agent loop (`src/chi_prior_auth/agent.py`).
+The model, simulator, task data and verifier stay fixed.
 
 > **Not a leaderboard submission.** The data, verifier and published metric match upstream;
 > the judge model, handbook and harness do not. See [Comparing with the leaderboard](#comparing-with-the-leaderboard).
@@ -43,10 +44,12 @@ Tasks are split by a SHA-256 hash of the task id with seed `chi-bench-pa-provide
   Docker or MCP servers are started. Each case bootstraps a fresh world (SQLite plus generated PDFs) in
   a temp directory. The agent then calls the 30 provider-side MCP tools directly, named
   `<namespace>__<method>`.
-- **Agent:** an OpenAI Chat Completions tool loop (`src/chi_prior_auth/agent.py`), capped at 80 turns.
-  Without a model choice it runs `gpt-6-luna` at reasoning `none`, which GPT-6 Luna needs for tool
-  calling through Chat Completions. It uses `OPENAI_API_KEY` (Beaker's provider proxy in hosted runs).
-  A model choice goes through Beaker's inference gateway.
+- **Agent:** a tool loop (`src/chi_prior_auth/agent.py`), capped at 80 turns. Without a model choice it
+  runs `gpt-6-luna` at reasoning `medium` through the Responses API, which GPT-6 Luna needs to reason
+  between tool calls. It uses `OPENAI_API_KEY` (Beaker's provider proxy in hosted runs). A model choice
+  goes through Beaker's inference gateway over Chat Completions (`src/chi_prior_auth/model_session.py`).
+- **No answers in reach:** the loop gets the instruction text, the tools and the policy files, not the
+  task folder, which also holds the expected results.
 - **Policies:** three `handbook__*` tools list, read and grep the task's own policy files
   (`fixtures/judge/policies/*.md`). The same files are attached to each case as case files.
 
@@ -61,9 +64,13 @@ The judge runs on Beaker's scoring model, pinned to `openai:gpt-6.1-terra`. It u
 small file-tool loop (`src/chi_prior_auth/judge.py`) that implements upstream's judge-runner interface.
 Local runs without Beaker's gateway judge with the same model through `OPENAI_API_KEY`.
 
-- **Objective:** upstream's `fractional_reward`, the share of applicable checks that pass.
-- **Also reported:** `binary_reward` (1 only when every check passes), plus each check with its message.
-  This is the leaderboard's pass@1. It is 0 on every baseline rollout, so it gives the optimizer no signal.
+- **Objective:** upstream's `binary_reward`, 1 only when every applicable check passes. Its mean is the
+  leaderboard's pass@1.
+- **Also reported:** `fractional_reward` (the share of checks that pass), plus each check with its message,
+  so Beaker can see how close a failed task came.
+
+The starting agent can score near 0, which Beaker's baseline check may pause on. To optimize anyway, pass
+`--config '{"harnessOptimization":{"baselineHealth":{"mode":"warn_only"}}}'`.
 
 Upstream writes judge workspaces to a fixed `/tmp/judge_workspace`, so cases are scored one at a time.
 
@@ -85,7 +92,8 @@ Different from upstream:
   public policy files.
 - **Harness.** A plain function-calling loop. The leaderboard also accepts custom harnesses.
 - **Tasks scored.** The leaderboard scores all 25 tasks. A clean before/after claim can only use the
-  10 held-out test tasks, so read `binary_reward` there and compare baseline with optimized.
+  10 held-out test tasks. To score one agent on all 25, upload with `--all-test` and use `run trigger --eval`;
+  after optimizing, say that 15 of those tasks were used for training.
 
 ## Licensing
 

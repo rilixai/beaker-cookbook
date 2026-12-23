@@ -38,7 +38,7 @@ research, knowledge work, app control, and enterprise automation.
 | [`jev_banking77/`](jev_banking77/) | BANKING77: native Jev decisions route banking support messages to 77 intents. Optimize instructions and intent descriptions against fixed labels and exact-match scoring. |
 | [`alfworld/`](alfworld/) | ALFWorld: a household agent in text games that picks every action with native Jev decisions, one Choice question per step over the admissible commands. Optimize the instructions and agent loop; scored by task success within 50 steps. |
 | [`clinc150_router/`](clinc150_router/) | CLINC150: a chat-model router sends virtual-assistant requests to 150 intents or out-of-scope. Optimize the prompts and router code for accuracy and track in-scope accuracy and out-of-scope recall separately. |
-| [`chi_bench/`](chi_bench/) | CHI-Bench prior authorization: a provider-side agent works 25 referrals in a simulated EHR and payer portal, with each task's policies in place of the gated handbook. Optimize the system prompt; scored by CHI-Bench's verifier with a GPT-6 Luna judge. |
+| [`chi_bench/`](chi_bench/) | CHI-Bench prior authorization: a provider-side agent works 25 referrals in a simulated EHR and payer portal, with each task's policies in place of the gated handbook. Optimize the system prompt and agent loop for fully completed referrals; scored by CHI-Bench's verifier with a GPT-6.1 Terra judge. |
 
 Each recipe is a standalone uv project with its own README covering setup, commands, and expected scores.
 

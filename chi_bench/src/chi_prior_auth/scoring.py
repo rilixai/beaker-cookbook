@@ -36,7 +36,7 @@ def verify(
 
 
 def to_case_score(scorecard: dict[str, Any], verdicts: dict[str, Any]) -> CaseScore:
-    """Objective is upstream's fractional reward; its all-checks-pass reward is reported beside it."""
+    """Objective is upstream's all-checks-pass reward, the leaderboard metric; partial credit is reported beside it."""
     checks = tuple(
         Check(
             name=name,
@@ -47,7 +47,7 @@ def to_case_score(scorecard: dict[str, Any], verdicts: dict[str, Any]) -> CaseSc
         if status in (True, False)
     )
     return CaseScore(
-        objective=float(scorecard["fractional_reward"]),
+        objective=float(scorecard["binary_reward"]),
         field_scores={
             "fractional_reward": float(scorecard["fractional_reward"]),
             "binary_reward": float(scorecard["binary_reward"]),

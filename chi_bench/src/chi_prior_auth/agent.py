@@ -1,4 +1,4 @@
-"""The provider agent: a chat-completions tool loop over the simulator's tools and the case's policy documents."""
+"""The provider agent Beaker edits: a tool loop over the simulator's tools and the case's policy documents."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from beaker.sdk.utils import to_json_safe
 from beaker.tracing import current_trace
-from openai import AsyncOpenAI
 
+from chi_prior_auth.model_session import ModelSession
 from chi_prior_auth.world import World
 
 
@@ -94,7 +93,7 @@ def _object(properties: dict[str, Any], required: list[str] | None = None) -> di
 
 
 def _function(name: str, description: str, parameters: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "function", "function": {"name": name, "description": description, "parameters": parameters}}
+    return {"name": name, "description": description, "parameters": parameters}
 
 
 def _truncate(text: str) -> str:
@@ -103,61 +102,36 @@ def _truncate(text: str) -> str:
     return text[:TOOL_OUTPUT_CHAR_LIMIT] + f"\n[truncated {len(text) - TOOL_OUTPUT_CHAR_LIMIT} chars]"
 
 
-def user_message(task_dir: Path) -> str:
-    instruction = (task_dir / "instruction.md").read_text(encoding="utf-8")
-    tool_reference = (task_dir / "tool_reference.md").read_text(encoding="utf-8")
-    return f"{instruction}\n\n{ENVIRONMENT_NOTES}\n{tool_reference}"
-
-
 async def run_agent(
     *,
-    client: AsyncOpenAI,
-    model: str,
-    reasoning_effort: str | None,
+    session: ModelSession,
     system_prompt: str,
-    task_dir: Path,
+    instruction: str,
+    tool_reference: str,
+    policies_dir: Path,
     world: World,
 ) -> Transcript:
-    library = PolicyLibrary(task_dir / "fixtures" / "judge" / "policies")
+    library = PolicyLibrary(policies_dir)
     world_specs = await world.tool_specs()
     world_tools = {spec.name for spec in world_specs}
-    tools: list[Any] = [_function(spec.name, spec.description, spec.parameters) for spec in world_specs]
-    tools += library.specs()
-    # Plain dicts: assistant turns are echoed back from `model_dump`, which the SDK's TypedDicts don't cover.
-    messages: list[Any] = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_message(task_dir)},
-    ]
-    options = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
+    tools = [_function(spec.name, spec.description, spec.parameters) for spec in world_specs] + library.specs()
+    session.add_message("system", system_prompt)
+    session.add_message("user", f"{instruction}\n\n{ENVIRONMENT_NOTES}\n{tool_reference}")
     transcript = Transcript()
     trace = current_trace()
     while transcript.turns < MAX_TURNS:
         transcript.turns += 1
-        with trace.model_call(
-            operation="chat.completions",
-            provider="openai",
-            model=model,
-            input_messages=messages,
-            server_address=client.base_url.host,
-        ) as call:
-            response = await client.chat.completions.create(
-                model=model, messages=messages, tools=tools, extra_body=options
-            )
-            call.output(to_json_safe(response.model_dump(mode="json")))
-        message = response.choices[0].message
-        tool_calls = [tool_call for tool_call in message.tool_calls or [] if tool_call.type == "function"]
-        messages.append(message.model_dump(mode="json", exclude_none=True))
-        if not tool_calls:
-            transcript.final_message = message.content
+        reply = await session.next_reply(tools)
+        if not reply.tool_calls:
+            transcript.final_message = reply.text
             transcript.stop_reason = "final_message"
             break
-        for tool_call in tool_calls:
-            name = tool_call.function.name
-            transcript.tool_calls.append(name)
-            with trace.tool_call(name, arguments=tool_call.function.arguments, call_id=tool_call.id) as span:
-                output = _truncate(await _call(name, tool_call.function.arguments, world, world_tools, library))
+        for tool_call in reply.tool_calls:
+            transcript.tool_calls.append(tool_call.name)
+            with trace.tool_call(tool_call.name, arguments=tool_call.arguments, call_id=tool_call.id) as span:
+                output = _truncate(await _call(tool_call.name, tool_call.arguments, world, world_tools, library))
                 span.output(output)
-            messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": output})
+            session.add_tool_output(tool_call.id, output)
     return transcript
 
 
