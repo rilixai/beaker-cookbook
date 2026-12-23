@@ -1,0 +1,24 @@
+integrations:
+  chi-bench:
+    entrypoint: beaker_integration:integration
+    package_import_root: .beaker
+    source_dir: chi_bench
+    required_env: []
+    # Rollouts download the pinned task files from Hugging Face; downloads redirect to its CDN.
+    allowed_hosts: [huggingface.co, "*.huggingface.co", "*.hf.co"]
+    environment_base: debian_slim:3.12
+    # Case creation renders PDFs with headless Chromium through Playwright, whose driver needs libatomic.
+    apt_install: [chromium, libatomic1]
+    agent_key: chi-bench
+    requires_scorer_model: true
+    # Upstream's leaderboard judge is anthropic:claude-opus-4-7; Terra scored as well for a quarter of the cost.
+    scorer_model: openai:gpt-6.1-terra
+    experiment_instructions: |
+      The score is 1 only when every check on a task passes, so finish near misses: use the per-check results to see
+      which checks a rollout missed. Partial credit is reported as fractional_reward and is not the goal.
+
+      Improve how the agent works a referral: prompt, tool descriptions, context handling, workflow steps, and checks
+      before it finishes. Changes must help on unseen referrals. Do not hardcode task ids, patients or expected answers.
+      The agent may use only the simulator tools, the instruction text and the policy files it is given. It must not read
+      other task files (expectations, rubrics, solutions, tests), the verifier, or the simulator's database.
+default_integration: chi-bench

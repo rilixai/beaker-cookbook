@@ -1,0 +1,55 @@
+[project]
+name = "chi-bench-recipe"
+version = "0.1.0"
+description = "A prior-authorization provider agent on CHI-Bench, run against the upstream simulator and verifier in-process."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  # Upstream simulator, MCP tool surface and verifier (Apache-2.0), pinned to a commit; not on PyPI.
+  "chi-bench @ https://github.com/actava-ai/chi-bench/archive/045efd7d062f4e5236f9171bd2b900c49fe03730.zip",
+  # chi-bench needs mcp's v1 FastMCP API but does not cap it.
+  "mcp>=1.28,<2",
+  # Downloads the pinned task data from the Hugging Face Hub.
+  "huggingface-hub>=0.30",
+  "openai>=1.99,<3",
+  "pydantic>=2.11,<3",
+  # Traces the agent's model and tool calls.
+  "beaker-sdk>=0.6.8,<0.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chi_prior_auth"]
+
+[dependency-groups]
+dev = ["ruff", "mypy", "pytest"]
+
+[tool.ruff]
+line-length = 119
+extend-include = [".beaker/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+lines-after-imports = 2
+known-first-party = ["chi_prior_auth"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/chi_prior_auth", ".beaker/beaker_integration.py"]
+
+# chi-bench ships without type information.
+[[tool.mypy.overrides]]
+module = ["chi_bench", "chi_bench.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
