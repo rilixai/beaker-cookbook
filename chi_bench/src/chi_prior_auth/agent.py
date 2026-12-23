@@ -169,6 +169,68 @@ class ToolOutputStore:
         )
 
 
+class ComponentHoldReview:
+    """Offer one review when a proposed hold requests separate component justification."""
+
+    _COMMITMENTS = {
+        "docs__create_submission_bundle",
+        "auth__finalize_provider_determination",
+        "auth__submit_authorization",
+    }
+    _COMPONENT_REASON = re.compile(
+        r"\b(?:separate|independent|component[-\s]+specific)\b.{0,80}"
+        r"\b(?:clinical|risk|diagnos(?:is|es)|indication|rationale)\b",
+        re.IGNORECASE | re.DOTALL,
+    )
+
+    def __init__(self) -> None:
+        self._reviewed: set[str] = set()
+        self._pending: set[str] = set()
+
+    def begin_turn(self) -> None:
+        self._reviewed.update(self._pending)
+        self._pending.clear()
+
+    def defer(self, name: str, arguments: dict[str, Any]) -> str | None:
+        case_id = arguments.get("case_id")
+        if name not in self._COMMITMENTS or not isinstance(case_id, str) or not case_id.strip():
+            return None
+        if case_id in self._reviewed:
+            return None
+        if case_id not in self._pending:
+            reason = arguments.get("override_reason")
+            if (
+                name != "auth__finalize_provider_determination"
+                or arguments.get("final_action") != "gather_more_evidence"
+                or not isinstance(reason, str)
+                or not re.search(r"\bcombined\b", reason, re.IGNORECASE)
+                or re.search(r"\bnot\s+(?:a\s+)?combined\b", reason, re.IGNORECASE)
+                or not self._COMPONENT_REASON.search(reason)
+            ):
+                return None
+            self._pending.add(case_id)
+        # Once triggered, same-reply commitments must wait until the model sees the notice.
+        return json.dumps({
+            "status": "review_required",
+            "action_performed": False,
+            "case_id": case_id,
+            "message": (
+                "No provider action was performed. Review the proposed action using the retrieved chart and "
+                "supplied policy before repeating or changing it. When the signed plan explicitly specifies a "
+                "combined procedure and code, assess the complete service under the supplied policy. Before "
+                "holding solely for a component-specific diagnosis, risk factor or clinical rationale, identify "
+                "the policy provision requiring it or an actual contradiction between the planned service and "
+                "chart. Normal incidental findings alone do not create that requirement or a need for separate "
+                "component justification. A code-table descriptor alone does not require a separately documented "
+                "measurement if the signed plan already specifies that code. Preserve explicit component-specific "
+                "prerequisites, evidence requirements and actual contradictions between code, service and chart. "
+                "This checkpoint does not establish eligibility or require a change of disposition. Use lookup "
+                "tools if needed; if the proposed action remains correct, repeat the call. This review is shown "
+                "only once for this case."
+            ),
+        })
+
+
 async def run_agent(
     *,
     session: ModelSession,
@@ -180,6 +242,7 @@ async def run_agent(
 ) -> Transcript:
     library = PolicyLibrary(policies_dir)
     outputs = ToolOutputStore()
+    component_review = ComponentHoldReview()
     world_specs = await world.tool_specs()
     world_tools = {spec.name for spec in world_specs}
     tools = [_function(spec.name, spec.description, spec.parameters) for spec in world_specs] + library.specs() + outputs.specs()
@@ -189,6 +252,7 @@ async def run_agent(
     trace = current_trace()
     while transcript.turns < MAX_TURNS:
         transcript.turns += 1
+        component_review.begin_turn()
         reply = await session.next_reply(tools)
         if not reply.tool_calls:
             transcript.final_message = reply.text
@@ -199,7 +263,7 @@ async def run_agent(
             with trace.tool_call(tool_call.name, arguments=tool_call.arguments, call_id=tool_call.id) as span:
                 output = outputs.format(
                     tool_call.name,
-                    await _call(tool_call.name, tool_call.arguments, world, world_tools, library, outputs),
+                    await _call(tool_call.name, tool_call.arguments, world, world_tools, library, outputs, component_review),
                 )
                 span.output(output)
             session.add_tool_output(tool_call.id, output)
@@ -208,7 +272,7 @@ async def run_agent(
 
 async def _call(
     name: str, raw_arguments: str, world: World, world_tools: set[str], library: PolicyLibrary,
-    outputs: ToolOutputStore,
+    outputs: ToolOutputStore, component_review: ComponentHoldReview,
 ) -> str:
     try:
         arguments = json.loads(raw_arguments or "{}")
@@ -217,6 +281,9 @@ async def _call(
     if not isinstance(arguments, dict):
         return "Error: arguments must be a JSON object."
     if name in world_tools:
+        review = component_review.defer(name, arguments)
+        if review is not None:
+            return review
         return await world.call_tool(name, arguments)
     try:
         if name == "context__read_tool_output":
