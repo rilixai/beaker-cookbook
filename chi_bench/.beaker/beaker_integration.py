@@ -36,7 +36,7 @@ from chi_prior_auth.model_session import ChatSession, ModelSession, ResponsesSes
 from chi_prior_auth.world import open_world
 
 
-DEFAULT_MODEL = "gpt-6-luna"
+DEFAULT_MODEL = "gpt-6.1-sol"
 DEFAULT_REASONING_EFFORT = "high"
 LOCAL_JUDGE_MODEL = "gpt-6.1-terra"
 SYSTEM_PROMPT_FILE = Path("prompts/system.md")
