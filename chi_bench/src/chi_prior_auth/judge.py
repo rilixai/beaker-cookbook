@@ -136,7 +136,7 @@ class ScoringModelJudge:
         self._model = model
         self._options = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
         self._policies_dir = policies_dir
-        self.verdicts: dict[str, Any] = {}
+        self.votes: list[dict[str, Any]] = []
 
     def run_session(self, prompt: str, *, cwd: Path, allowed_tools: Sequence[str] = (), **_: Any) -> None:
         workspace = Workspace(Path(cwd))
@@ -183,9 +183,11 @@ class ScoringModelJudge:
                     }
                 )
         try:
-            self.verdicts = json.loads(workspace.resolve("verdicts.json").read_text()).get("rubric_verdicts", {})
+            verdicts = json.loads(workspace.resolve("verdicts.json").read_text()).get("rubric_verdicts", {})
         except (OSError, ValueError, AttributeError):
-            self.verdicts = {}
+            return
+        if isinstance(verdicts, dict):
+            self.votes.append(verdicts)
 
 
 def _run_tool(workspace: Workspace, name: str, raw_arguments: str) -> str:

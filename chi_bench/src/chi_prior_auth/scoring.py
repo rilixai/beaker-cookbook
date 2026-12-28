@@ -6,6 +6,7 @@ import shutil
 import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from beaker import CaseScore, Check
 from openai import OpenAI
@@ -27,12 +28,19 @@ def verify(
     expectations = load_expectations(task_dir / "fixtures" / "expectations.json")
     with _judge_workspace_lock:
         shutil.rmtree(JUDGE_WORKSPACE_ROOT, ignore_errors=True)
-        result = verify_task(exported=exported, expectations=expectations, judge=judge)
+        # WorkspaceJudge reads its vote count from the environment and aggregates each rubric.
+        with patch.dict("os.environ", {"CHI_BENCH_JUDGE_NUM_VOTES": "3"}):
+            result = verify_task(exported=exported, expectations=expectations, judge=judge)
     scorecard = result.scorecard
     if scorecard["scoring_status"] != "valid":
         reason = result.rubric.get("judge_unavailable_reason")
         raise RuntimeError(f"Verifier could not score {scorecard['invalid_checks']}: {reason}")
-    return to_case_score(scorecard, judge.verdicts, compared_values(exported, expectations))
+    verdicts: dict[str, Any] = {}
+    for vote in judge.votes:
+        for rubric_id, verdict in vote.items():
+            if isinstance(verdict, dict) and verdict.get("pass") is scorecard["checks"].get(f"judge.{rubric_id}"):
+                verdicts.setdefault(rubric_id, verdict)
+    return to_case_score(scorecard, verdicts, compared_values(exported, expectations))
 
 
 def compared_values(exported: dict[str, Any], expectations: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
