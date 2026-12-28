@@ -245,7 +245,11 @@ async def run_agent(
     component_review = ComponentHoldReview()
     world_specs = await world.tool_specs()
     world_tools = {spec.name for spec in world_specs}
-    tools = [_function(spec.name, spec.description, spec.parameters) for spec in world_specs] + library.specs() + outputs.specs()
+    tools = (
+        [_function(spec.name, spec.description, spec.parameters) for spec in world_specs]
+        + library.specs()
+        + outputs.specs()
+    )
     session.add_message("system", system_prompt)
     session.add_message("user", f"{instruction}\n\n{ENVIRONMENT_NOTES}\n{tool_reference}")
     transcript = Transcript()
@@ -263,7 +267,9 @@ async def run_agent(
             with trace.tool_call(tool_call.name, arguments=tool_call.arguments, call_id=tool_call.id) as span:
                 output = outputs.format(
                     tool_call.name,
-                    await _call(tool_call.name, tool_call.arguments, world, world_tools, library, outputs, component_review),
+                    await _call(
+                        tool_call.name, tool_call.arguments, world, world_tools, library, outputs, component_review
+                    ),
                 )
                 span.output(output)
             session.add_tool_output(tool_call.id, output)
