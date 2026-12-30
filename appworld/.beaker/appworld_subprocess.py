@@ -64,7 +64,7 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
     await process.wait()
 
 
-async def run_isolated_case(*, case_input, runtime) -> CaseResult:
+async def run_isolated_case(*, case_input, runtime, include_evidence: bool = True) -> CaseResult:
     with tempfile.TemporaryDirectory(prefix="appworld-case-") as temporary:
         directory = Path(temporary)
         (directory / "request.json").write_text(
@@ -92,20 +92,25 @@ async def run_isolated_case(*, case_input, runtime) -> CaseResult:
             finally:
                 await _stop(process)
                 try:
-                    _adopt_trace(runtime.trace, directory)
+                    if include_evidence:
+                        _adopt_trace(runtime.trace, directory)
                 except Exception as exc:
                     session = getattr(runtime.trace, "session", None)
                     if session is not None:
                         session.omissions.append(f"AppWorld subprocess trace import failed: {exc}")
         response_path = directory / "response.json"
         if process.returncode or not response_path.exists():
+            if not include_evidence:
+                raise RuntimeError(f"AppWorld subprocess exited with code {process.returncode} without results")
             with (directory / "worker.log").open("rb") as log:
                 log.seek(max(0, log.seek(0, 2) - 8000))
                 detail = log.read().decode(errors="replace")
             raise RuntimeError(f"AppWorld subprocess exited with code {process.returncode}: {detail}")
         response = json.loads(response_path.read_text())
         if "error" in response:
-            runtime.trace.artifact("appworld-error", response["traceback"], media_type="text/plain")
             error_type = RetryableCaseError if response["retryable"] else RuntimeError
+            if not include_evidence:
+                raise error_type("AppWorld Challenge worker failed; task details withheld")
+            runtime.trace.artifact("appworld-error", response["traceback"], media_type="text/plain")
             raise error_type(response["error"])
         return CaseResult(output=response["output"], output_kind=response["output_kind"])

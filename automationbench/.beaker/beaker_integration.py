@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Mapping
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -440,3 +441,12 @@ integration = Integration(
     run_case=run_case,
     score_case=score_case,
 )
+
+
+async def score_completion(*, case: Case, result: CaseResult, case_files_dir: Path) -> CaseScore:
+    """Rank evaluation models by strict completion while retaining the diagnostic fields."""
+    score = await score_case(case=case, result=result, case_files_dir=case_files_dir)
+    return replace(score, objective=score.field_scores["task_completed_correctly"])
+
+
+strict_evaluation = replace(integration, score_case=score_completion)
