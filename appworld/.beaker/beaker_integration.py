@@ -103,9 +103,13 @@ async def score_case(*, case, result, case_files_dir: Path) -> CaseScore:
                         message=entry.get("trace"),
                     )
                 )
-    successes = [bool(outcome["success"]) for outcome in tasks.values()]
-    sgc = float(all(successes))
-    tgc = sum(successes) / len(successes)
+    passed_count = sum(bool(outcome["success"]) for outcome in tasks.values())
+    return goal_completion_score(passed=passed_count, total=len(tasks), checks=tuple(checks))
+
+
+def goal_completion_score(*, passed: int, total: int, checks: tuple[Check, ...] = ()) -> CaseScore:
+    sgc = float(passed == total)
+    tgc = passed / total
     combined = 0.8 * tgc + 0.2 * sgc
     return CaseScore(
         objective=combined,
@@ -114,7 +118,7 @@ async def score_case(*, case, result, case_files_dir: Path) -> CaseScore:
             "scenario_goal_completion": sgc,
             "task_goal_completion": tgc,
         },
-        checks=tuple(checks),
+        checks=checks,
     )
 
 

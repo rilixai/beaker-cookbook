@@ -8,6 +8,7 @@ from pathlib import Path
 from appworld_setup import prepare_appworld
 from appworld_subprocess import run_isolated_case
 from beaker import Case, CaseResult, CaseScore, Integration, RepositoryRunSetupResult, RunSetup
+from beaker_integration import goal_completion_score
 from beaker_integration import integration as standard
 from pydantic import BaseModel, Field
 
@@ -60,12 +61,7 @@ async def run_case(*, case_input, runtime) -> CaseResult:
 
 
 async def score_case(*, case: Case, result: CaseResult, case_files_dir: Path) -> CaseScore:
-    passed = result.context["passed"]
-    success = float(passed == 3)
-    return CaseScore(
-        objective=success,
-        field_scores={"scenario_goal_completion": success, "task_goal_completion": passed / 3},
-    )
+    return goal_completion_score(passed=result.context["passed"], total=3)
 
 
 integration = Integration(targets=standard.targets, run_setup=ChallengeSetup, run_case=run_case, score_case=score_case)
